@@ -1,4 +1,6 @@
 ## Unreleased
+### Misc
+- Test with the latest patch release of each Ruby series in CI
 
 ## 3.4.2
 ### Fixes
