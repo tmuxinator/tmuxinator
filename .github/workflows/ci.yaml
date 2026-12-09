@@ -17,7 +17,7 @@ jobs:
 
       - uses: ruby/setup-ruby@v1
         with:
-          ruby-version: '4.0.1'
+          ruby-version: '4.0'
           bundler-cache: true
 
       - name: Lint
@@ -33,7 +33,7 @@ jobs:
 
       - uses: ruby/setup-ruby@v1
         with:
-          ruby-version: '4.0.1'
+          ruby-version: '4.0'
           bundler-cache: true
 
       - name: Unit tests
@@ -52,7 +52,7 @@ jobs:
 
       - uses: ruby/setup-ruby@v1
         with:
-          ruby-version: '4.0.1'
+          ruby-version: '4.0'
           bundler-cache: true
 
       - name: Interface snapshots
@@ -65,9 +65,9 @@ jobs:
       fail-fast: false
       matrix:
         ruby-version:
-          - '4.0.5'
-          - '3.4.9'
-          - '3.3.11'
+          - '4.0'
+          - '3.4'
+          - '3.3'
     steps:
       - uses: actions/checkout@v7
 
