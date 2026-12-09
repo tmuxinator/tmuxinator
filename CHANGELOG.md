@@ -1,6 +1,7 @@
 ## Unreleased
 ### Misc
 - Test with the latest patch release of each Ruby series in CI
+- Include tmux 3.8a in supported versions list
 
 ## 3.4.2
 ### Fixes
