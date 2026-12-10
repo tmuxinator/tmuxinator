@@ -4,6 +4,7 @@
 - Keep ERB tags in captured values literal when creating a project from a session
 - Preserve paths containing whitespace when creating a project from a session
 ### Misc
+- Note in the README that project files are executable code
 - Test with the latest patch release of each Ruby series in CI
 - Include tmux 3.8a in supported versions list
 
