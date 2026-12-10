@@ -3,6 +3,8 @@
 - Quote captured pane paths when creating a project from a session
 - Keep ERB tags in captured values literal when creating a project from a session
 - Preserve paths containing whitespace when creating a project from a session
+- Refuse to create a project from a session when a window name or path contains
+  a control character, `#(` or `#{`
 ### Misc
 - Note in the README that project files are executable code
 - Test with the latest patch release of each Ruby series in CI

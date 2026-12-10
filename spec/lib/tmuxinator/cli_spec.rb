@@ -723,6 +723,11 @@ describe Tmuxinator::Cli do
 
         before do
           allow(Tmuxinator::Config).to receive(:version).and_return(1.6)
+          allow(SecureRandom).to receive(:hex).and_return("END")
+        end
+
+        def tmux_output(*records)
+          records.map { |record| "#{record}END\n" }.join
         end
 
         context "session exists" do
@@ -730,12 +735,12 @@ describe Tmuxinator::Cli do
             ARGV.replace ["new", name, "existing-session"]
             allow(Open3).to receive(:capture3).and_return(
               [
-                "editor tiled 1 /workspace/app\n",
+                tmux_output("editor tiled 1 /workspace/app"),
                 "",
                 success_status,
               ],
               [
-                "editor /workspace/app\n",
+                tmux_output("editor /workspace/app"),
                 "",
                 success_status,
               ],
@@ -761,8 +766,8 @@ describe Tmuxinator::Cli do
           before do
             ARGV.replace ["new", name, "existing-session"]
             allow(Open3).to receive(:capture3).and_return(
-              ["editor tiled 1 #{pane_path}\n", "", success_status],
-              ["editor #{pane_path}\n", "", success_status],
+              [tmux_output("editor tiled 1 #{pane_path}"), "", success_status],
+              [tmux_output("editor #{pane_path}"), "", success_status],
               ["", "", success_status]
             )
           end
@@ -783,8 +788,16 @@ describe Tmuxinator::Cli do
           before do
             ARGV.replace ["new", name, "existing-session"]
             allow(Open3).to receive(:capture3).and_return(
-              ["#{window_name} tiled 1 #{root}\n", "", success_status],
-              ["#{window_name} #{pane_path}\n", "", success_status],
+              [
+                tmux_output("#{window_name} tiled 1 #{root}"),
+                "",
+                success_status,
+              ],
+              [
+                tmux_output("#{window_name} #{pane_path}"),
+                "",
+                success_status,
+              ],
               ["", "", success_status]
             )
           end
@@ -815,15 +828,19 @@ describe Tmuxinator::Cli do
             ARGV.replace ["new", name, "existing-session"]
             allow(Open3).to receive(:capture3).and_return(
               [
-                "editor tiled 1 /workspace/my  app \n" \
-                "server tiled 0 /workspace/other dir\n",
+                tmux_output(
+                  "editor tiled 1 /workspace/my  app ",
+                  "server tiled 0 /workspace/other dir"
+                ),
                 "",
                 success_status,
               ],
               [
-                "editor /workspace/my  app \n" \
-                "editor /workspace/my app/lib\n" \
-                "server /workspace/other dir\n",
+                tmux_output(
+                  "editor /workspace/my  app ",
+                  "editor /workspace/my app/lib",
+                  "server /workspace/other dir"
+                ),
                 "",
                 success_status,
               ],
@@ -848,6 +865,64 @@ describe Tmuxinator::Cli do
                 [["cd", "/workspace/other dir"]],
               ]
             )
+          end
+        end
+
+        context "captured values cannot be used literally" do
+          before do
+            ARGV.replace ["new", name, "existing-session"]
+          end
+
+          def capture_session(window: "editor", root: "/workspace/app",
+                              path: "/workspace/app", options: "")
+            allow(Open3).to receive(:capture3).and_return(
+              [
+                tmux_output("#{window} tiled 1 #{root}"),
+                "",
+                success_status,
+              ],
+              [tmux_output("#{window} #{path}"), "", success_status],
+              [options, "", success_status]
+            )
+          end
+
+          def expect_refusal
+            expect(File).not_to receive(:open)
+            out, _err = capture_io do
+              expect { cli.start }.to raise_error SystemExit
+            end
+            expect(out).to include("Cannot create a project")
+          end
+
+          {
+            "a window name with a tmux command format" => { window: "a#(b)" },
+            "a window name with a tmux variable format" => { window: "a\#{b}" },
+            "a root with a tmux command format" => { root: "/a/#(b)" },
+            "a default-path with a tmux format" => {
+              options: "default-path \"/a/\#{b}\"\n",
+            },
+            "a default-path with a newline" => {
+              options: "default-path \"/a\nb\"\n",
+            },
+            "a pane path with a control character" => { path: "/a\u0015b" },
+            "a pane path with a newline" => { path: "/a\nb" },
+            "a pane path that continues like a record" => {
+              path: "/a\neditor /b",
+            },
+            "a root with a newline" => { root: "/a\neditor tiled 1 /b" },
+            "a pane path that is not valid UTF-8" => { path: "/a\xffb" },
+          }.each do |description, values|
+            it "writes no file for #{description}" do
+              capture_session(**values)
+              expect_refusal
+            end
+          end
+
+          it "writes a bare cd for an empty pane path" do
+            capture_session(path: "")
+            capture_io { cli.start }
+            config = YAML.safe_load(file.string)
+            expect(config["windows"][0]["editor"]["panes"]).to eq ["cd"]
           end
         end
 
