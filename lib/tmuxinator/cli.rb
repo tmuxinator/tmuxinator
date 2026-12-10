@@ -158,12 +158,12 @@ module Tmuxinator
         terminator = SecureRandom.hex(16)
         windows, s0 = capture_session_list(
           "list-windows", session, separator, terminator,
-          "\#{window_id}", "#W", "\#{window_layout}", "\#{window_active}",
+          "\#{window_index}", "#W", "\#{window_layout}", "\#{window_active}",
           "\#{pane_current_path}"
         )
         panes, s1 = capture_session_list(
           "list-panes -s", session, separator, terminator,
-          "\#{window_id}", "\#{pane_id}", "\#{pane_current_path}"
+          "\#{window_index}", "\#{pane_current_path}"
         )
         tmux_options, s2 = capture_tmux("show-options", "-t",
                                         tmux_target(session))
@@ -174,17 +174,17 @@ module Tmuxinator
 
         project_root = captured_default_path(tmux_options)
 
-        # A window linked into the session more than once lists its panes more
-        # than once.
-        panes = captured_records(panes, terminator).uniq.
+        # Panes are grouped by window index, which every supported tmux version
+        # provides. A window linked into the session twice has two indexes.
+        panes = captured_records(panes, terminator).
                 map { |record| record.split(separator, -1) }.group_by(&:first)
         windows = captured_records(windows, terminator).map do |record|
-          id, window_name, layout, active, path = record.split(separator, -1)
+          index, window_name, layout, active, path = record.split(separator, -1)
           project_root ||= path if active.to_i == 1 && !path.to_s.empty?
           [
             window_name,
             layout,
-            Array(panes[id]).map do |_, _, pane_path|
+            Array(panes[index]).map do |_, pane_path|
               cd_command(pane_path)
             end
           ]

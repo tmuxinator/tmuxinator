@@ -730,12 +730,12 @@ describe Tmuxinator::Cli do
           records.map { |fields| "#{fields.join('SEP')}END\n" }.join
         end
 
-        def window_record(name, path, id: "@1", active: 1)
-          [id, name, "tiled", active, path]
+        def window_record(name, path, index: 0, active: 1)
+          [index, name, "tiled", active, path]
         end
 
-        def pane_record(path, window: "@1", id: "%1")
-          [window, id, path]
+        def pane_record(path, window: 0)
+          [window, path]
         end
 
         context "session exists" do
@@ -843,7 +843,7 @@ describe Tmuxinator::Cli do
                 tmux_output(
                   window_record("editor", "/workspace/my  app "),
                   window_record("server", "/workspace/other dir",
-                                id: "@2", active: 0)
+                                index: 1, active: 0)
                 ),
                 "",
                 success_status,
@@ -851,8 +851,8 @@ describe Tmuxinator::Cli do
               [
                 tmux_output(
                   pane_record("/workspace/my  app "),
-                  pane_record("/workspace/my app/lib", id: "%2"),
-                  pane_record("/workspace/other dir", window: "@2", id: "%3")
+                  pane_record("/workspace/my app/lib"),
+                  pane_record("/workspace/other dir", window: 1)
                 ),
                 "",
                 success_status,
@@ -888,8 +888,8 @@ describe Tmuxinator::Cli do
               [
                 tmux_output(
                   window_record("my editor", "/a"),
-                  window_record("logs", "/b", id: "@2", active: 0),
-                  window_record("logs", "/c", id: "@3", active: 0)
+                  window_record("logs", "/b", index: 1, active: 0),
+                  window_record("logs", "/c", index: 2, active: 0)
                 ),
                 "",
                 success_status,
@@ -897,8 +897,8 @@ describe Tmuxinator::Cli do
               [
                 tmux_output(
                   pane_record("/a"),
-                  pane_record("/b", window: "@2", id: "%2"),
-                  pane_record("/c", window: "@3", id: "%3")
+                  pane_record("/b", window: 1),
+                  pane_record("/c", window: 2)
                 ),
                 "",
                 success_status,
@@ -918,6 +918,49 @@ describe Tmuxinator::Cli do
                   ["logs", ["cd /b"]],
                   ["logs", ["cd /c"]],
                 ]
+              )
+          end
+        end
+
+        context "tmux only expands the formats available in 1.6" do
+          # A window linked into the session twice has one entry per index.
+          let(:windows) do
+            [["0", "editor"], ["1", "logs"], ["2", "editor"]]
+          end
+
+          before do
+            ARGV.replace ["new", name, "existing-session"]
+            allow(Open3).to receive(:capture3) do |*args|
+              rows = windows.map do |index, window_name|
+                {
+                  "W" => window_name,
+                  "window_index" => index,
+                  "window_layout" => "tiled",
+                  "window_active" => "0",
+                  "pane_id" => window_name == "editor" ? "%1" : "%2",
+                }
+              end
+              [expand_formats(args, rows), "", success_status]
+            end
+          end
+
+          def expand_formats(args, rows)
+            return "" unless args.include?("-F")
+
+            rows.map do |row|
+              line = args.last.gsub("#W", row["W"]).
+                     gsub(/\#\{(\w+)\}/) { row.fetch(Regexp.last_match(1), "") }
+              "#{line}\n"
+            end.join
+          end
+
+          it "gives each window only its own panes" do
+            capture_io { cli.start }
+            windows = YAML.safe_load(file.string)["windows"]
+
+            expect(windows.map { |w| [w.keys.first, w.values.first["panes"]] }).
+              to eq(
+                [["editor", ["cd"]], ["logs", ["cd"]], ["editor", ["cd"]]]
               )
           end
         end
