@@ -27,7 +27,7 @@ cd <%= root || "." %>
   <% if Tmuxinator::Config.version < 1.7 %>
   # Set the default path for versions prior to 1.7
     <% if root? %>
-  <%= tmux %> set-option -t <%= name %> <%= Tmuxinator::Config.default_path_option %> <%= root -%> 1>/dev/null
+  <%= tmux %> set-option -t <%= tmux_session_name %> <%= Tmuxinator::Config.default_path_option %> <%= tmux_root -%> 1>/dev/null
     <% end %>
   <% end %>
 
@@ -103,9 +103,9 @@ cd <%= root || "." %>
 
 <%- if attach? && !append? -%>
   if [ -z "$TMUX" ]; then
-    <%= tmux %> -u attach-session -t <%= name %>
+    <%= tmux %> -u attach-session -t <%= tmux_session_name %>
   else
-    <%= tmux %> -u switch-client -t <%= name %>
+    <%= tmux %> -u switch-client -t <%= tmux_session_name %>
   fi
 <%- end -%>
 

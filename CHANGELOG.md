@@ -1,4 +1,7 @@
 ## Unreleased
+### Fixes
+- Keep a trailing `;` in window names, pane titles, roots, the session name and
+  pane commands, which tmux otherwise reads as the end of a command
 ### Misc
 - Add a security policy
 

@@ -158,6 +158,16 @@ module Tmuxinator
       blank?(name) ? nil : name.to_s.tr(".:", "__").shellescape
     end
 
+    # The session name as an argument to tmux
+    def tmux_session_name
+      TmuxArgument.escape_shellescaped(name) if name?
+    end
+
+    # The project root as an argument to tmux
+    def tmux_root
+      TmuxArgument.escape_shellescaped(root) if root?
+    end
+
     def append?
       @append
     end
@@ -305,7 +315,8 @@ module Tmuxinator
       if cmd.empty?
         ""
       else
-        "#{tmux} send-keys -t #{window(window_index)} #{cmd.shellescape} C-m"
+        keys = TmuxArgument.escape(cmd).shellescape
+        "#{tmux} send-keys -t #{window(window_index)} #{keys} C-m"
       end
     end
 
@@ -385,11 +396,11 @@ module Tmuxinator
       return if append?
 
       window = windows.first.tmux_window_name_option
-      "#{tmux} new-session -d -s #{name} #{window}"
+      "#{tmux} new-session -d -s #{tmux_session_name} #{window}"
     end
 
     def tmux_kill_session_command
-      "#{tmux} kill-session -t #{name}"
+      "#{tmux} kill-session -t #{tmux_session_name}"
     end
 
     def enable_pane_titles?
@@ -408,7 +419,8 @@ module Tmuxinator
     def tmux_set_pane_title_format(tmux_window_target)
       command = set_window_option(tmux_window_target)
       if pane_title_format?
-        "#{command} pane-border-format \"#{yaml['pane_title_format']}\""
+        format = TmuxArgument.escape(yaml["pane_title_format"].to_s)
+        "#{command} pane-border-format \"#{format}\""
       else
         "#{command} pane-border-format \"\#{pane_index}: \#{pane_title}\""
       end
