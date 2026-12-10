@@ -1,4 +1,6 @@
 ## Unreleased
+### Misc
+- Add a security policy
 
 ## 3.4.3
 ### Fixes
