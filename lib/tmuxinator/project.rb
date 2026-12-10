@@ -130,8 +130,15 @@ module Tmuxinator
     end
 
     def self.render_template(template, bndg)
-      content = File.read(template, encoding: Encoding::UTF_8)
+      content = read_template(template)
       bndg.eval(Erubi::Engine.new(content).src)
+    end
+
+    # Templates and project files are read as UTF-8 whatever the locale. A file
+    # that is not valid UTF-8 is read in the locale's encoding.
+    def self.read_template(path)
+      content = File.read(path, encoding: Encoding::UTF_8)
+      content.valid_encoding? ? content : File.read(path)
     end
 
     def windows
@@ -211,21 +218,15 @@ module Tmuxinator
       # to server: Connection refused" error message and non-zero exit status
       # if no tmux sessions exist.
       # Please see issues #402 and #414.
-      # Without -u, tmux replaces non-ASCII characters in its output when the
-      # locale is not UTF-8. Only pass it when needed, as wrappers set via
-      # tmux_command may not accept it.
-      utf8 = " -u" unless name.ascii_only?
-      sessions = `#{tmux}#{utf8} ls 2> /dev/null`.dup.
-                 force_encoding(Encoding::UTF_8).scrub
+      sessions = `#{tmux} ls 2> /dev/null`
 
       # Remove any escape sequences added by `shellescape` in Project#name.
       # Escapes can result in: "ArgumentError: invalid multibyte character"
       # when attempting to match `name` against `sessions`.
       # Please see issue #564.
-      unescaped_name = name.shellsplit.join("").
-                       dup.force_encoding(Encoding::UTF_8)
+      unescaped_name = name.shellsplit.join("")
 
-      !(sessions !~ /^#{unescaped_name}:/)
+      !(sessions !~ /^#{unescaped_name}:/) || utf8_session?(unescaped_name)
     end
 
     def socket
@@ -436,6 +437,17 @@ module Tmuxinator
     end
 
     private
+
+    # When the locale is not UTF-8, `tmux ls` replaces non-ASCII characters
+    # unless given -u. This is only a fallback, as wrappers set through
+    # tmux_command may not accept -u.
+    def utf8_session?(name)
+      return false if name.ascii_only? || name.encoding != Encoding::UTF_8
+
+      sessions = `#{tmux} -u ls 2> /dev/null`.dup.
+                 force_encoding(Encoding::UTF_8).scrub
+      !(sessions !~ /^#{name}:/)
+    end
 
     def blank?(object)
       (object.respond_to?(:empty?) && object.empty?) || !object
