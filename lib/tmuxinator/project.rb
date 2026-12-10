@@ -137,7 +137,9 @@ module Tmuxinator
     # Templates and project files are read as UTF-8 whatever the locale. A file
     # that is not valid UTF-8 is read in the locale's encoding.
     def self.read_template(path)
-      content = File.read(path, encoding: Encoding::UTF_8)
+      # Check the raw bytes first: reading as UTF-8 can raise while transcoding
+      # to Encoding.default_internal.
+      content = File.binread(path).dup.force_encoding(Encoding::UTF_8)
       content.valid_encoding? ? content : File.read(path)
     end
 

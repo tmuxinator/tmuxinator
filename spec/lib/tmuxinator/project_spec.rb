@@ -128,14 +128,15 @@ describe Tmuxinator::Project do
   end
 
   describe ".load with a non-ASCII project file" do
-    def with_external_encoding(encoding)
-      external = Encoding.default_external
+    def with_encodings(external, internal = nil)
+      previous = [Encoding.default_external, Encoding.default_internal]
       verbose = $VERBOSE
       $VERBOSE = nil
-      Encoding.default_external = encoding
+      Encoding.default_external = external
+      Encoding.default_internal = internal
       yield
     ensure
-      Encoding.default_external = external
+      Encoding.default_external, Encoding.default_internal = previous
       $VERBOSE = verbose
     end
 
@@ -159,11 +160,22 @@ describe Tmuxinator::Project do
         [Encoding::ISO_8859_1, Encoding::ISO_8859_1],
     }.each do |description, (file_encoding, locale_encoding)|
       it "loads #{description}" do
-        with_external_encoding(locale_encoding) do
+        with_encodings(locale_encoding) do
           project = load_project(file_encoding)
 
           expect(project.yaml["name"]).to eq "caf\u00e9"
           expect(project.windows.first.name.shellsplit).to eq ["\u00e9diteur"]
+        end
+      end
+    end
+
+    [Encoding::UTF_8, Encoding::ISO_8859_1].each do |file_encoding|
+      it "loads a #{file_encoding} file with an ISO-8859-1 internal encoding" do
+        latin1 = Encoding::ISO_8859_1
+        with_encodings(latin1, latin1) do
+          project = load_project(file_encoding)
+
+          expect(project.yaml["name"].encode(Encoding::UTF_8)).to eq "caf\u00e9"
         end
       end
     end
@@ -806,9 +818,7 @@ describe Tmuxinator::Project do
       name: "foo"
         subkey:
       Y
-      expect(File).to receive(:read).with(path, encoding: Encoding::UTF_8) {
-        bad_yaml
-      }
+      expect(File).to receive(:binread).with(path) { bad_yaml }
       expect do
         described_class.load(path, options)
       end.to raise_error RuntimeError, /\AFailed to parse config file: .+\z/

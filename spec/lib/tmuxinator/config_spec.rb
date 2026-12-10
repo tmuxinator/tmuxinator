@@ -485,8 +485,8 @@ describe Tmuxinator::Config do
           expect(File).to receive(:exist?).
             with(local_yml_default).
             at_least(:once) { true }
-          expect(File).to receive(:read).
-            with(local_yml_default, encoding: Encoding::UTF_8).
+          expect(File).to receive(:binread).
+            with(local_yml_default).
             and_return(content)
           expect(described_class.validate).to be_a Tmuxinator::Project
         end
@@ -502,8 +502,8 @@ describe Tmuxinator::Config do
           expect(File).to receive(:exist?).
             with(local_yaml_default).
             at_least(:once) { true }
-          expect(File).to receive(:read).
-            with(local_yaml_default, encoding: Encoding::UTF_8).
+          expect(File).to receive(:binread).
+            with(local_yaml_default).
             and_return(content)
           expect(described_class.validate).to be_a Tmuxinator::Project
         end
