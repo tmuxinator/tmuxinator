@@ -1,4 +1,6 @@
 ## Unreleased
+
+## 3.4.3
 ### Fixes
 - Quote captured pane paths when creating a project from a session
 - Keep ERB tags in captured values literal when creating a project from a session
