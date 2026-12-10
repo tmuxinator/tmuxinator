@@ -284,7 +284,8 @@ module Tmuxinator
           yaml["startup_pane"]
         end
 
-      selector_argument("#{startup_window_selector}.#{selector_word(pane)}")
+      word = selector_word(pane, configured_pane_titles)
+      selector_argument("#{startup_window_selector}.#{word}")
     end
 
     def tmux_options?
@@ -512,18 +513,43 @@ module Tmuxinator
     end
 
     def startup_window_selector
-      window = selector_word(yaml["startup_window"] || base_index)
+      window = selector_word(yaml["startup_window"] || base_index,
+                             configured_window_names)
       "#{name.shellsplit.join}:#{window}"
     end
 
-    # These selectors used to reach the shell unquoted. Keep the meaning of a
+    # A value naming a configured window or pane means that name. Otherwise,
+    # as these selectors used to reach the shell unquoted, keep the meaning of a
     # value that the shell read as one word, such as one that was quoted by hand
     # in the project file, and take any other value as written.
-    def selector_word(value)
+    def selector_word(value, configured)
+      name = tmux_reading(value.to_s)
+      return name if configured.any? { |other| tmux_reading(other) == name }
+
       words = value.to_s.shellsplit
       words.size == 1 ? words.first : value.to_s
     rescue ArgumentError # unmatched quote
       value.to_s
+    end
+
+    # The name tmux stores for a configured value, where a final "\;" stands
+    # for ";".
+    def tmux_reading(value)
+      value.sub(/\\;\z/) { ";" }
+    end
+
+    def window_definitions
+      yaml["tabs"] || yaml["windows"] || []
+    end
+
+    def configured_window_names
+      window_definitions.map { |window| window.keys.first.to_s }
+    end
+
+    def configured_pane_titles
+      window_definitions.map { |window| window.values.first }.grep(Hash).
+        flat_map { |window| Array(window["panes"]).grep(Hash) }.
+        map { |pane| pane.keys.first.to_s }
     end
 
     def selector_argument(selector)

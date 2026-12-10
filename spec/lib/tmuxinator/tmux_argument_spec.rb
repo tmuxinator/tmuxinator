@@ -99,6 +99,37 @@ describe Tmuxinator::TmuxArgument do
       end
     end
 
+    context "when a configured name also reads as a shell-quoted value" do
+      def selectors_for(names, value)
+        project = Tmuxinator::Project.new(
+          "name" => "sample",
+          "startup_window" => value,
+          "startup_pane" => value,
+          "windows" => names.map { |n| { n => { "panes" => [{ n => "ls" }] } } }
+        )
+        allow(project).to receive(:`).and_return("")
+
+        [project.startup_window, project.startup_pane].map do |selector|
+          selector.shellsplit.join(" ")
+        end
+      end
+
+      it "prefers the exact window name and pane title" do
+        expect(selectors_for(["abc;", "a'b'c;"], "a'b'c;")).
+          to eq ["sample:a'b'c\\;", "sample:a'b'c;.a'b'c\\;"]
+      end
+
+      it "prefers an exact name that is wrapped in quotes" do
+        expect(selectors_for(["my window", "'my window'"], "'my window'")).
+          to eq ["sample:'my window'", "sample:'my window'.'my window'"]
+      end
+
+      it "reads a configured name ending in '\;' as ';'" do
+        expect(selectors_for(["name\\;"], "name\\;")).
+          to eq ["sample:name\\;", "sample:name;.name\\;"]
+      end
+    end
+
     it "escapes a trailing ';' in the pane selector" do
       expect(selectors("editor", "title;").last).to eq "sample:editor.title\\;"
     end
