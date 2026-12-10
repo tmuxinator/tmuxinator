@@ -723,11 +723,19 @@ describe Tmuxinator::Cli do
 
         before do
           allow(Tmuxinator::Config).to receive(:version).and_return(1.6)
-          allow(SecureRandom).to receive(:hex).and_return("END")
+          allow(SecureRandom).to receive(:hex).and_return("SEP", "END")
         end
 
         def tmux_output(*records)
-          records.map { |record| "#{record}END\n" }.join
+          records.map { |fields| "#{fields.join('SEP')}END\n" }.join
+        end
+
+        def window_record(name, path, index: 0, active: 1)
+          [index, name, "tiled", active, path]
+        end
+
+        def pane_record(path, window: 0)
+          [window, path]
         end
 
         context "session exists" do
@@ -735,12 +743,12 @@ describe Tmuxinator::Cli do
             ARGV.replace ["new", name, "existing-session"]
             allow(Open3).to receive(:capture3).and_return(
               [
-                tmux_output("editor tiled 1 /workspace/app"),
+                tmux_output(window_record("editor", "/workspace/app")),
                 "",
                 success_status,
               ],
               [
-                tmux_output("editor /workspace/app"),
+                tmux_output(pane_record("/workspace/app")),
                 "",
                 success_status,
               ],
@@ -766,8 +774,12 @@ describe Tmuxinator::Cli do
           before do
             ARGV.replace ["new", name, "existing-session"]
             allow(Open3).to receive(:capture3).and_return(
-              [tmux_output("editor tiled 1 #{pane_path}"), "", success_status],
-              [tmux_output("editor #{pane_path}"), "", success_status],
+              [
+                tmux_output(window_record("editor", pane_path)),
+                "",
+                success_status,
+              ],
+              [tmux_output(pane_record(pane_path)), "", success_status],
               ["", "", success_status]
             )
           end
@@ -789,12 +801,12 @@ describe Tmuxinator::Cli do
             ARGV.replace ["new", name, "existing-session"]
             allow(Open3).to receive(:capture3).and_return(
               [
-                tmux_output("#{window_name} tiled 1 #{root}"),
+                tmux_output(window_record(window_name, root)),
                 "",
                 success_status,
               ],
               [
-                tmux_output("#{window_name} #{pane_path}"),
+                tmux_output(pane_record(pane_path)),
                 "",
                 success_status,
               ],
@@ -829,17 +841,18 @@ describe Tmuxinator::Cli do
             allow(Open3).to receive(:capture3).and_return(
               [
                 tmux_output(
-                  "editor tiled 1 /workspace/my  app ",
-                  "server tiled 0 /workspace/other dir"
+                  window_record("editor", "/workspace/my  app "),
+                  window_record("server", "/workspace/other dir",
+                                index: 1, active: 0)
                 ),
                 "",
                 success_status,
               ],
               [
                 tmux_output(
-                  "editor /workspace/my  app ",
-                  "editor /workspace/my app/lib",
-                  "server /workspace/other dir"
+                  pane_record("/workspace/my  app "),
+                  pane_record("/workspace/my app/lib"),
+                  pane_record("/workspace/other dir", window: 1)
                 ),
                 "",
                 success_status,
@@ -868,6 +881,107 @@ describe Tmuxinator::Cli do
           end
         end
 
+        context "window names contain spaces or repeat" do
+          before do
+            ARGV.replace ["new", name, "existing-session"]
+            allow(Open3).to receive(:capture3).and_return(
+              [
+                tmux_output(
+                  window_record("my editor", "/a"),
+                  window_record("logs", "/b", index: 1, active: 0),
+                  window_record("logs", "/c", index: 2, active: 0)
+                ),
+                "",
+                success_status,
+              ],
+              [
+                tmux_output(
+                  pane_record("/a"),
+                  pane_record("/b", window: 1),
+                  pane_record("/c", window: 2)
+                ),
+                "",
+                success_status,
+              ],
+              ["", "", success_status]
+            )
+          end
+
+          it "keeps each window's name and panes" do
+            capture_io { cli.start }
+            windows = YAML.safe_load(file.string)["windows"]
+
+            expect(windows.map { |w| [w.keys.first, w.values.first["panes"]] }).
+              to eq(
+                [
+                  ["my editor", ["cd /a"]],
+                  ["logs", ["cd /b"]],
+                  ["logs", ["cd /c"]],
+                ]
+              )
+          end
+        end
+
+        context "tmux only expands the formats available in 1.6" do
+          # A window linked into the session twice has one entry per index.
+          let(:windows) do
+            [["0", "editor"], ["1", "logs"], ["2", "editor"]]
+          end
+
+          before do
+            ARGV.replace ["new", name, "existing-session"]
+            allow(Open3).to receive(:capture3) do |*args|
+              rows = windows.map do |index, window_name|
+                {
+                  "W" => window_name,
+                  "window_index" => index,
+                  "window_layout" => "tiled",
+                  "window_active" => "0",
+                  "pane_id" => window_name == "editor" ? "%1" : "%2",
+                }
+              end
+              [expand_formats(args, rows), "", success_status]
+            end
+          end
+
+          def expand_formats(args, rows)
+            return "" unless args.include?("-F")
+
+            rows.map do |row|
+              line = args.last.gsub("#W", row["W"]).
+                     gsub(/\#\{(\w+)\}/) { row.fetch(Regexp.last_match(1), "") }
+              "#{line}\n"
+            end.join
+          end
+
+          it "gives each window only its own panes" do
+            capture_io { cli.start }
+            windows = YAML.safe_load(file.string)["windows"]
+
+            expect(windows.map { |w| [w.keys.first, w.values.first["panes"]] }).
+              to eq(
+                [["editor", ["cd"]], ["logs", ["cd"]], ["editor", ["cd"]]]
+              )
+          end
+        end
+
+        context "session name contains shell and tmux syntax" do
+          before do
+            ARGV.replace ["new", name, "a b $(c);"]
+          end
+
+          it "passes it to tmux as a single argument" do
+            %w(list-windows list-panes show-options).each do |command|
+              expect(Open3).to receive(:capture3) do |*args|
+                expect(args.first(3)).to eq ["tmux", "-u", command]
+                expect(args[args.index("-t") + 1]).to eq "a b $(c)\\;"
+                ["", "", success_status]
+              end.ordered
+            end
+            capture_io { cli.start }
+          end
+        end
+
         context "captured values cannot be used literally" do
           before do
             ARGV.replace ["new", name, "existing-session"]
@@ -877,11 +991,11 @@ describe Tmuxinator::Cli do
                               path: "/workspace/app", options: "")
             allow(Open3).to receive(:capture3).and_return(
               [
-                tmux_output("#{window} tiled 1 #{root}"),
+                tmux_output(window_record(window, root)),
                 "",
                 success_status,
               ],
-              [tmux_output("#{window} #{path}"), "", success_status],
+              [tmux_output(pane_record(path)), "", success_status],
               [options, "", success_status]
             )
           end
@@ -909,7 +1023,7 @@ describe Tmuxinator::Cli do
             "a pane path that continues like a record" => {
               path: "/a\neditor /b",
             },
-            "a root with a newline" => { root: "/a\neditor tiled 1 /b" },
+            "a root with a newline" => { root: "/a\nb" },
             "a pane path that is not valid UTF-8" => { path: "/a\xffb" },
           }.each do |description, values|
             it "writes no file for #{description}" do
