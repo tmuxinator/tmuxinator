@@ -152,39 +152,39 @@ module Tmuxinator
             for tmux version 1.5 or lower."
         end
 
-        # Paths may contain newlines, so mark the end of each record with a
-        # random string. -u stops tmux from replacing control characters,
-        # which would hide them from the checks below.
+        # Names and paths may contain spaces and newlines, so separate fields
+        # and end each record with random strings.
+        separator = SecureRandom.hex(16)
         terminator = SecureRandom.hex(16)
-        windows, _, s0 = Open3.capture3(<<-CMD)
-          tmux -u list-windows -t #{session}\
-          -F "#W \#{window_layout} \#{window_active} \#{pane_current_path}#{terminator}"
-        CMD
-        panes, _, s1 = Open3.capture3(<<-CMD)
-          tmux -u list-panes -s -t #{session}\
-          -F "#W \#{pane_current_path}#{terminator}"
-        CMD
-        tmux_options, _, s2 = Open3.capture3(<<-CMD)
-          tmux -u show-options -t #{session}
-        CMD
+        windows, s0 = capture_session_list(
+          "list-windows", session, separator, terminator,
+          "\#{window_id}", "#W", "\#{window_layout}", "\#{window_active}",
+          "\#{pane_current_path}"
+        )
+        panes, s1 = capture_session_list(
+          "list-panes -s", session, separator, terminator,
+          "\#{window_id}", "\#{pane_id}", "\#{pane_current_path}"
+        )
+        tmux_options, s2 = capture_tmux("show-options", "-t",
+                                        tmux_target(session))
 
-        unless [s0, s1, s2].all?(&:success?)
+        unless !session.empty? && [s0, s1, s2].all?(&:success?)
           raise "Session '#{session}' doesn't exist."
         end
 
         project_root = captured_default_path(tmux_options)
 
-        # The path is the last field of each record and may contain whitespace,
-        # so limit the number of splits.
-        panes = captured_records(panes, terminator).
-                map { |record| record.split(" ", 2) }.group_by(&:first)
+        # A window linked into the session more than once lists its panes more
+        # than once.
+        panes = captured_records(panes, terminator).uniq.
+                map { |record| record.split(separator, -1) }.group_by(&:first)
         windows = captured_records(windows, terminator).map do |record|
-          window_name, layout, active, path = record.split(" ", 4)
+          id, window_name, layout, active, path = record.split(separator, -1)
           project_root ||= path if active.to_i == 1 && !path.to_s.empty?
           [
             window_name,
             layout,
-            Array(panes[window_name]).map do |_, pane_path|
+            Array(panes[id]).map do |_, _, pane_path|
               cd_command(pane_path)
             end
           ]
@@ -209,6 +209,23 @@ module Tmuxinator
           # tag in the captured values as an expression that renders it back.
           f.write(YAML.dump(yaml).gsub("<%", "<%= '<%' %>"))
         end
+      end
+
+      # Arguments are passed to tmux directly, without a shell.
+      def capture_tmux(*args)
+        output, _, status = Open3.capture3("tmux", "-u", *args)
+        [output, status]
+      end
+
+      def capture_session_list(command, session, separator, terminator, *fields)
+        format = "#{fields.join(separator)}#{terminator}"
+        capture_tmux(*command.split, "-t", tmux_target(session), "-F", format)
+      end
+
+      # tmux reads an argument ending in ";" as the end of a command unless the
+      # ";" is preceded by a backslash.
+      def tmux_target(session)
+        session.sub(/;\z/) { "\\;" }
       end
 
       def captured_default_path(tmux_options)

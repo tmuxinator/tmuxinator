@@ -2,6 +2,10 @@
 ### Fixes
 - Read project files and templates as UTF-8, so that non-ASCII projects load
   and are found again under a C or POSIX locale
+- Pass the session name to tmux without a shell when creating a project from a
+  session
+- Keep window names containing spaces, and keep the panes of windows with the
+  same name apart, when creating a project from a session
 ### Misc
 - Add a security policy
 
