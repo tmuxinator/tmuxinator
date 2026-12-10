@@ -9,7 +9,9 @@ module Tmuxinator
     def initialize(window_yaml, index, project)
       first_key = window_yaml.keys.first
 
-      @name = first_key.to_s.shellescape unless first_key.nil?
+      unless first_key.nil?
+        @name = TmuxArgument.escape(first_key.to_s).shellescape
+      end
       @yaml = window_yaml.values.first
       @project = project
       @index = index
@@ -44,6 +46,11 @@ module Tmuxinator
       File.expand_path(_yaml_root, _project_root).shellescape
     end
 
+    # The root path as an argument to tmux
+    def tmux_root
+      TmuxArgument.escape_shellescaped(root) if root?
+    end
+
     def _yaml_root
       yaml["root"]
     end
@@ -72,10 +79,10 @@ module Tmuxinator
     def build_commands(_prefix, command_yml)
       if command_yml.is_a?(Array)
         command_yml.map do |command|
-          "#{tmux_window_command_prefix} #{command.shellescape} C-m" if command
+          send_keys_command(command) if command
         end.compact
       elsif command_yml.is_a?(String) && !command_yml.empty?
-        ["#{tmux_window_command_prefix} #{command_yml.shellescape} C-m"]
+        [send_keys_command(command_yml)]
       else
         []
       end
@@ -106,7 +113,8 @@ module Tmuxinator
     def tmux_pre_window_command
       return unless project.pre_window
 
-      "#{project.tmux} send-keys -t #{tmux_window_target} #{project.pre_window.shellescape} C-m"
+      keys = TmuxArgument.escape(project.pre_window).shellescape
+      "#{project.tmux} send-keys -t #{tmux_window_target} #{keys} C-m"
     end
 
     def tmux_window_command_prefix
@@ -118,7 +126,7 @@ module Tmuxinator
     end
 
     def tmux_new_window_command
-      path = root? ? "#{Tmuxinator::Config.default_path_option} #{root}" : nil
+      path = root? ? "#{Tmuxinator::Config.default_path_option} #{tmux_root}" : nil
       "#{project.tmux} new-window #{path} -k -t #{tmux_window_target} #{tmux_window_name_option}"
     end
 
@@ -147,6 +155,11 @@ module Tmuxinator
     end
 
     private
+
+    def send_keys_command(command)
+      keys = TmuxArgument.escape(command).shellescape
+      "#{tmux_window_command_prefix} #{keys} C-m"
+    end
 
     def focused_pane
       "#{tmux_window_target}.#{tmux_pane_index}"

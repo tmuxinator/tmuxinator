@@ -6,6 +6,10 @@
   session
 - Keep window names containing spaces, and keep the panes of windows with the
   same name apart, when creating a project from a session
+- Keep a trailing `;` in window names, pane titles, roots, the session name and
+  pane commands, which tmux otherwise reads as the end of a command
+- Quote the startup window and pane selectors, so that `startup_window` can name
+  a window containing spaces, `;` or other shell syntax
 ### Misc
 - Add a security policy
 

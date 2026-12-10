@@ -13,6 +13,7 @@ end
 
 require "tmuxinator/tmux_version"
 require "tmuxinator/util"
+require "tmuxinator/tmux_argument"
 require "tmuxinator/deprecations"
 require "tmuxinator/wemux_support"
 require "tmuxinator/cli"

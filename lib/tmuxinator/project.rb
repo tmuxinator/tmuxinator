@@ -167,6 +167,16 @@ module Tmuxinator
       blank?(name) ? nil : name.to_s.tr(".:", "__").shellescape
     end
 
+    # The session name as an argument to tmux
+    def tmux_session_name
+      TmuxArgument.escape_shellescaped(name) if name?
+    end
+
+    # The project root as an argument to tmux
+    def tmux_root
+      TmuxArgument.escape_shellescaped(root) if root?
+    end
+
     def append?
       @append
     end
@@ -272,7 +282,7 @@ module Tmuxinator
     end
 
     def startup_window
-      "#{name}:#{yaml['startup_window'] || base_index}"
+      selector_argument(startup_window_selector)
     end
 
     def startup_pane
@@ -283,7 +293,8 @@ module Tmuxinator
           yaml["startup_pane"]
         end
 
-      "#{startup_window}.#{pane}"
+      word = selector_word(pane, configured_pane_titles)
+      selector_argument("#{startup_window_selector}.#{word}")
     end
 
     def tmux_options?
@@ -314,7 +325,8 @@ module Tmuxinator
       if cmd.empty?
         ""
       else
-        "#{tmux} send-keys -t #{window(window_index)} #{cmd.shellescape} C-m"
+        keys = TmuxArgument.escape(cmd).shellescape
+        "#{tmux} send-keys -t #{window(window_index)} #{keys} C-m"
       end
     end
 
@@ -394,11 +406,11 @@ module Tmuxinator
       return if append?
 
       window = windows.first.tmux_window_name_option
-      "#{tmux} new-session -d -s #{name} #{window}"
+      "#{tmux} new-session -d -s #{tmux_session_name} #{window}"
     end
 
     def tmux_kill_session_command
-      "#{tmux} kill-session -t #{name}"
+      "#{tmux} kill-session -t #{tmux_session_name}"
     end
 
     def enable_pane_titles?
@@ -417,7 +429,8 @@ module Tmuxinator
     def tmux_set_pane_title_format(tmux_window_target)
       command = set_window_option(tmux_window_target)
       if pane_title_format?
-        "#{command} pane-border-format \"#{yaml['pane_title_format']}\""
+        format = TmuxArgument.escape(yaml["pane_title_format"].to_s)
+        "#{command} pane-border-format \"#{format}\""
       else
         "#{command} pane-border-format \"\#{pane_index}: \#{pane_title}\""
       end
@@ -517,6 +530,50 @@ module Tmuxinator
 
     def set_window_option(tmux_window_target)
       "#{tmux} set-window-option -t #{tmux_window_target}"
+    end
+
+    def startup_window_selector
+      window = selector_word(yaml["startup_window"] || base_index,
+                             configured_window_names)
+      "#{name.shellsplit.join}:#{window}"
+    end
+
+    # A value naming a configured window or pane means that name. Otherwise,
+    # as these selectors used to reach the shell unquoted, keep the meaning of a
+    # value that the shell read as one word, such as one that was quoted by hand
+    # in the project file, and take any other value as written.
+    def selector_word(value, configured)
+      name = tmux_reading(value.to_s)
+      return name if configured.any? { |other| tmux_reading(other) == name }
+
+      words = value.to_s.shellsplit
+      words.size == 1 ? words.first : value.to_s
+    rescue ArgumentError # unmatched quote
+      value.to_s
+    end
+
+    # The name tmux stores for a configured value, where a final "\;" stands
+    # for ";".
+    def tmux_reading(value)
+      value.sub(/\\;\z/) { ";" }
+    end
+
+    def window_definitions
+      yaml["tabs"] || yaml["windows"] || []
+    end
+
+    def configured_window_names
+      window_definitions.map { |window| window.keys.first.to_s }
+    end
+
+    def configured_pane_titles
+      window_definitions.map { |window| window.values.first }.grep(Hash).
+        flat_map { |window| Array(window["panes"]).grep(Hash) }.
+        map { |pane| pane.keys.first.to_s }
+    end
+
+    def selector_argument(selector)
+      TmuxArgument.escape(selector).shellescape
     end
   end
 end

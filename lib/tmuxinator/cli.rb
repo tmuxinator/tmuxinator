@@ -254,7 +254,12 @@ module Tmuxinator
       end
 
       def cd_command(path)
-        path.to_s.empty? ? "cd" : "cd #{path.shellescape}"
+        return "cd" if path.to_s.empty?
+
+        # A pane command ending in "\;" is typed without the "\", so do not end
+        # the command with the ";" of a path.
+        path = "#{path}/" if path.end_with?(";")
+        "cd #{path.shellescape}"
       end
 
       def find_project_file(name, local: false)

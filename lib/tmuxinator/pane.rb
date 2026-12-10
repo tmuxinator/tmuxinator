@@ -17,16 +17,16 @@ module Tmuxinator
     end
 
     def tmux_pre_command
-      _send_target(tab.pre.shellescape) if tab.pre
+      _send_text(tab.pre) if tab.pre
     end
 
     def tmux_pre_window_command
-      _send_target(project.pre_window.shellescape) if project.pre_window
+      _send_text(project.pre_window) if project.pre_window
     end
 
     def tmux_main_command(command)
       if command
-        _send_target(command.shellescape)
+        _send_text(command)
       else
         ""
       end
@@ -52,7 +52,7 @@ module Tmuxinator
 
     def tmux_split_command
       path = if tab.root?
-               "#{Tmuxinator::Config.default_path_option} #{tab.root}"
+               "#{Tmuxinator::Config.default_path_option} #{tab.tmux_root}"
              end
       "#{project.tmux} splitw #{path} -t #{tab.tmux_window_target}"
     end
@@ -62,6 +62,10 @@ module Tmuxinator
     end
 
     private
+
+    def _send_text(text)
+      _send_target(TmuxArgument.escape(text).shellescape)
+    end
 
     def _send_target(keys)
       _send_keys(tmux_window_and_pane_target, keys)
@@ -73,7 +77,8 @@ module Tmuxinator
 
     def _set_title(title)
       target = tmux_window_and_pane_target
-      "#{project.tmux} select-pane -t #{target} -T #{title}"
+      argument = TmuxArgument.escape_shellescaped(title)
+      "#{project.tmux} select-pane -t #{target} -T #{argument}"
     end
   end
 end
