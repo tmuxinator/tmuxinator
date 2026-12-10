@@ -4,6 +4,8 @@
   pane commands, which tmux otherwise reads as the end of a command
 ### Misc
 - Add a security policy
+- Quote the startup window and pane selectors, so that `startup_window` can name
+  a window containing spaces, `;` or other shell syntax
 
 ## 3.4.3
 ### Fixes

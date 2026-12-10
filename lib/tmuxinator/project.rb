@@ -273,7 +273,7 @@ module Tmuxinator
     end
 
     def startup_window
-      "#{name}:#{yaml['startup_window'] || base_index}"
+      selector_argument(startup_window_selector)
     end
 
     def startup_pane
@@ -284,7 +284,7 @@ module Tmuxinator
           yaml["startup_pane"]
         end
 
-      "#{startup_window}.#{pane}"
+      selector_argument("#{startup_window_selector}.#{selector_word(pane)}")
     end
 
     def tmux_options?
@@ -442,6 +442,25 @@ module Tmuxinator
     end
 
     private
+
+    def startup_window_selector
+      window = selector_word(yaml["startup_window"] || base_index)
+      "#{name.shellsplit.join}:#{window}"
+    end
+
+    # These selectors used to reach the shell unquoted. Keep the meaning of a
+    # value that the shell read as one word, such as one that was quoted by hand
+    # in the project file, and take any other value as written.
+    def selector_word(value)
+      words = value.to_s.shellsplit
+      words.size == 1 ? words.first : value.to_s
+    rescue ArgumentError # unmatched quote
+      value.to_s
+    end
+
+    def selector_argument(selector)
+      TmuxArgument.escape(selector).shellescape
+    end
 
     def blank?(object)
       (object.respond_to?(:empty?) && object.empty?) || !object
