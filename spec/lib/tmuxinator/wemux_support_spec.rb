@@ -10,7 +10,9 @@ describe Tmuxinator::WemuxSupport do
 
   describe "#render" do
     it "renders the template" do
-      expect(File).to receive(:read).at_least(:once) { "wemux ls 2>/dev/null" }
+      expect(File).to receive(:binread).at_least(:once) {
+        "wemux ls 2>/dev/null"
+      }
 
       expect(instance.render).to match %r{wemux.ls.2>/dev/null}
     end

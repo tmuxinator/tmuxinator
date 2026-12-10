@@ -127,6 +127,60 @@ describe Tmuxinator::Project do
     end
   end
 
+  describe ".load with a non-ASCII project file" do
+    def with_encodings(external, internal = nil)
+      previous = [Encoding.default_external, Encoding.default_internal]
+      verbose = $VERBOSE
+      $VERBOSE = nil
+      Encoding.default_external = external
+      Encoding.default_internal = internal
+      yield
+    ensure
+      Encoding.default_external, Encoding.default_internal = previous
+      $VERBOSE = verbose
+    end
+
+    def load_project(encoding)
+      Tempfile.create(["project", ".yml"]) do |file|
+        text = "name: caf\u00e9\nwindows:\n  - \u00e9diteur: vim\n"
+        file.binmode
+        file.write(text.encode(encoding).b)
+        file.close
+
+        described_class.load(file.path)
+      end
+    end
+
+    {
+      "a UTF-8 file under a US-ASCII locale" =>
+        [Encoding::UTF_8, Encoding::US_ASCII],
+      "a UTF-8 file under an ISO-8859-1 locale" =>
+        [Encoding::UTF_8, Encoding::ISO_8859_1],
+      "an ISO-8859-1 file under an ISO-8859-1 locale" =>
+        [Encoding::ISO_8859_1, Encoding::ISO_8859_1],
+    }.each do |description, (file_encoding, locale_encoding)|
+      it "loads #{description}" do
+        with_encodings(locale_encoding) do
+          project = load_project(file_encoding)
+
+          expect(project.yaml["name"]).to eq "caf\u00e9"
+          expect(project.windows.first.name.shellsplit).to eq ["\u00e9diteur"]
+        end
+      end
+    end
+
+    [Encoding::UTF_8, Encoding::ISO_8859_1].each do |file_encoding|
+      it "loads a #{file_encoding} file with an ISO-8859-1 internal encoding" do
+        latin1 = Encoding::ISO_8859_1
+        with_encodings(latin1, latin1) do
+          project = load_project(file_encoding)
+
+          expect(project.yaml["name"].encode(Encoding::UTF_8)).to eq "caf\u00e9"
+        end
+      end
+    end
+  end
+
   describe "#tmux_has_session?" do
     context "no active sessions" do
       before do
@@ -140,6 +194,34 @@ describe Tmuxinator::Project do
 
       it "should return false if no sessions are found" do
         expect(project.tmux_has_session?("no server running")).to be false
+      end
+    end
+
+    context "a non-ASCII session name" do
+      let(:name) { "caf\u00e9" }
+      let(:ls) { "#{project.tmux} ls 2> /dev/null" }
+      let(:utf8_ls) { "#{project.tmux} -u ls 2> /dev/null" }
+
+      it "does not pass -u when `tmux ls` lists the session" do
+        allow(project).to receive(:`).with(ls).and_return("#{name}: 1\n")
+        expect(project).not_to receive(:`).with(utf8_ls)
+
+        expect(project.tmux_has_session?(name)).to be true
+      end
+
+      it "retries with -u when `tmux ls` does not list the session" do
+        allow(project).to receive(:`).with(ls).and_return("caf_: 1\n")
+        allow(project).to receive(:`).with(utf8_ls).
+          and_return("#{name}: 1\n".b)
+
+        expect(project.tmux_has_session?(name)).to be true
+      end
+
+      it "returns false when the command does not accept -u" do
+        allow(project).to receive(:`).with(ls).and_return("")
+        allow(project).to receive(:`).with(utf8_ls).and_return("")
+
+        expect(project.tmux_has_session?(name)).to be false
       end
     end
 
@@ -736,7 +818,7 @@ describe Tmuxinator::Project do
       name: "foo"
         subkey:
       Y
-      expect(File).to receive(:read).with(path) { bad_yaml }
+      expect(File).to receive(:binread).with(path) { bad_yaml }
       expect do
         described_class.load(path, options)
       end.to raise_error RuntimeError, /\AFailed to parse config file: .+\z/

@@ -1,4 +1,7 @@
 ## Unreleased
+### Fixes
+- Read project files and templates as UTF-8, so that non-ASCII projects load
+  and are found again under a C or POSIX locale
 ### Misc
 - Add a security policy
 
