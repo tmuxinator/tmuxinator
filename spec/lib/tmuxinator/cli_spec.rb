@@ -810,6 +810,47 @@ describe Tmuxinator::Cli do
           end
         end
 
+        context "paths contain whitespace" do
+          before do
+            ARGV.replace ["new", name, "existing-session"]
+            allow(Open3).to receive(:capture3).and_return(
+              [
+                "editor tiled 1 /workspace/my  app \n" \
+                "server tiled 0 /workspace/other dir\n",
+                "",
+                success_status,
+              ],
+              [
+                "editor /workspace/my  app \n" \
+                "editor /workspace/my app/lib\n" \
+                "server /workspace/other dir\n",
+                "",
+                success_status,
+              ],
+              ["", "", success_status]
+            )
+          end
+
+          it "preserves the paths and groups panes by window" do
+            capture_io { cli.start }
+            config = YAML.safe_load(file.string)
+            panes = config["windows"].map do |window|
+              window.values.first["panes"].map(&:shellsplit)
+            end
+
+            expect(config["project_root"]).to eq "/workspace/my  app "
+            expect(panes).to eq(
+              [
+                [
+                  ["cd", "/workspace/my  app "],
+                  ["cd", "/workspace/my app/lib"],
+                ],
+                [["cd", "/workspace/other dir"]],
+              ]
+            )
+          end
+        end
+
         context "session doesn't exist" do
           before do
             ARGV.replace ["new", name, "sessiondoesnotexist"]

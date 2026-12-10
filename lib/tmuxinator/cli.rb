@@ -168,9 +168,12 @@ module Tmuxinator
           raise "Session '#{session}' doesn't exist."
         end
 
-        panes = panes.each_line.map(&:split).group_by(&:first)
+        # The path is the last field of each line and may contain whitespace,
+        # so limit the number of splits.
+        panes = panes.each_line.map { |line| line.chomp.split(" ", 2) }.
+                group_by(&:first)
         windows = windows.each_line.map do |line|
-          window_name, layout, active, path = line.split(" ")
+          window_name, layout, active, path = line.chomp.split(" ", 4)
           project_root ||= path if active.to_i == 1
           [
             window_name,
