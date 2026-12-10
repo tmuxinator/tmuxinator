@@ -775,6 +775,41 @@ describe Tmuxinator::Cli do
           end
         end
 
+        context "captured values contain ERB tags" do
+          let(:window_name) { "<%=1%>" }
+          let(:root) { "/workspace/<%=2%>" }
+          let(:pane_path) { "/workspace/<%3" }
+
+          before do
+            ARGV.replace ["new", name, "existing-session"]
+            allow(Open3).to receive(:capture3).and_return(
+              ["#{window_name} tiled 1 #{root}\n", "", success_status],
+              ["#{window_name} #{pane_path}\n", "", success_status],
+              ["", "", success_status]
+            )
+          end
+
+          it "keeps the values literal when the project is loaded" do
+            capture_io { cli.start }
+            allow(File).to receive(:read).with("project").
+              and_return(file.string)
+            rendered = Tmuxinator::Project.render_template("project", binding)
+
+            expect(YAML.safe_load(rendered)).to eq(
+              "name" => name,
+              "project_root" => root,
+              "windows" => [
+                {
+                  window_name => {
+                    "layout" => "tiled",
+                    "panes" => ["cd #{pane_path.shellescape}"]
+                  }
+                }
+              ]
+            )
+          end
+        end
+
         context "session doesn't exist" do
           before do
             ARGV.replace ["new", name, "sessiondoesnotexist"]

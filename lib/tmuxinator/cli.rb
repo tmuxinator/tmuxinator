@@ -196,7 +196,9 @@ module Tmuxinator
 
         path = config_path(name, local: options[:local])
         File.open(path, "w") do |f|
-          f.write(YAML.dump(yaml))
+          # Project files are evaluated as ERB on load, so write each opening
+          # tag in the captured values as an expression that renders it back.
+          f.write(YAML.dump(yaml).gsub("<%", "<%= '<%' %>"))
         end
       end
 
