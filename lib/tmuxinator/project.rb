@@ -130,7 +130,7 @@ module Tmuxinator
     end
 
     def self.render_template(template, bndg)
-      content = File.read(template)
+      content = File.read(template, encoding: Encoding::UTF_8)
       bndg.eval(Erubi::Engine.new(content).src)
     end
 
@@ -211,13 +211,19 @@ module Tmuxinator
       # to server: Connection refused" error message and non-zero exit status
       # if no tmux sessions exist.
       # Please see issues #402 and #414.
-      sessions = `#{tmux} ls 2> /dev/null`
+      # Without -u, tmux replaces non-ASCII characters in its output when the
+      # locale is not UTF-8. Only pass it when needed, as wrappers set via
+      # tmux_command may not accept it.
+      utf8 = " -u" unless name.ascii_only?
+      sessions = `#{tmux}#{utf8} ls 2> /dev/null`.dup.
+                 force_encoding(Encoding::UTF_8).scrub
 
       # Remove any escape sequences added by `shellescape` in Project#name.
       # Escapes can result in: "ArgumentError: invalid multibyte character"
       # when attempting to match `name` against `sessions`.
       # Please see issue #564.
-      unescaped_name = name.shellsplit.join("")
+      unescaped_name = name.shellsplit.join("").
+                       dup.force_encoding(Encoding::UTF_8)
 
       !(sessions !~ /^#{unescaped_name}:/)
     end

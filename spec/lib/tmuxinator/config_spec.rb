@@ -486,7 +486,7 @@ describe Tmuxinator::Config do
             with(local_yml_default).
             at_least(:once) { true }
           expect(File).to receive(:read).
-            with(local_yml_default).
+            with(local_yml_default, encoding: Encoding::UTF_8).
             and_return(content)
           expect(described_class.validate).to be_a Tmuxinator::Project
         end
@@ -503,7 +503,7 @@ describe Tmuxinator::Config do
             with(local_yaml_default).
             at_least(:once) { true }
           expect(File).to receive(:read).
-            with(local_yaml_default).
+            with(local_yaml_default, encoding: Encoding::UTF_8).
             and_return(content)
           expect(described_class.validate).to be_a Tmuxinator::Project
         end

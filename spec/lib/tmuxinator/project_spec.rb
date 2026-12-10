@@ -127,6 +127,36 @@ describe Tmuxinator::Project do
     end
   end
 
+  describe ".load with a non-ASCII project file" do
+    around do |example|
+      external = Encoding.default_external
+      verbose = $VERBOSE
+      $VERBOSE = nil
+      Encoding.default_external = Encoding::US_ASCII
+      $VERBOSE = verbose
+      begin
+        example.run
+      ensure
+        $VERBOSE = nil
+        Encoding.default_external = external
+        $VERBOSE = verbose
+      end
+    end
+
+    it "reads the file as UTF-8 whatever the locale" do
+      Tempfile.create(["project", ".yml"]) do |file|
+        file.write("name: caf\u00e9\nwindows:\n  - \u00e9diteur: vim\n".
+          encode(Encoding::UTF_8))
+        file.close
+
+        project = described_class.load(file.path)
+
+        expect(project.yaml["name"]).to eq "caf\u00e9"
+        expect(project.windows.first.name.shellsplit).to eq ["\u00e9diteur"]
+      end
+    end
+  end
+
   describe "#tmux_has_session?" do
     context "no active sessions" do
       before do
@@ -736,7 +766,9 @@ describe Tmuxinator::Project do
       name: "foo"
         subkey:
       Y
-      expect(File).to receive(:read).with(path) { bad_yaml }
+      expect(File).to receive(:read).with(path, encoding: Encoding::UTF_8) {
+        bad_yaml
+      }
       expect do
         described_class.load(path, options)
       end.to raise_error RuntimeError, /\AFailed to parse config file: .+\z/

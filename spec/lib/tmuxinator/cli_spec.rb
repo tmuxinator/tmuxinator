@@ -804,7 +804,7 @@ describe Tmuxinator::Cli do
 
           it "keeps the values literal when the project is loaded" do
             capture_io { cli.start }
-            allow(File).to receive(:read).with("project").
+            allow(File).to receive(:read).with("project", any_args).
               and_return(file.string)
             rendered = Tmuxinator::Project.render_template("project", binding)
 
