@@ -443,25 +443,6 @@ module Tmuxinator
 
     private
 
-    def startup_window_selector
-      window = selector_word(yaml["startup_window"] || base_index)
-      "#{name.shellsplit.join}:#{window}"
-    end
-
-    # These selectors used to reach the shell unquoted. Keep the meaning of a
-    # value that the shell read as one word, such as one that was quoted by hand
-    # in the project file, and take any other value as written.
-    def selector_word(value)
-      words = value.to_s.shellsplit
-      words.size == 1 ? words.first : value.to_s
-    rescue ArgumentError # unmatched quote
-      value.to_s
-    end
-
-    def selector_argument(selector)
-      TmuxArgument.escape(selector).shellescape
-    end
-
     def blank?(object)
       (object.respond_to?(:empty?) && object.empty?) || !object
     end
@@ -528,6 +509,25 @@ module Tmuxinator
 
     def set_window_option(tmux_window_target)
       "#{tmux} set-window-option -t #{tmux_window_target}"
+    end
+
+    def startup_window_selector
+      window = selector_word(yaml["startup_window"] || base_index)
+      "#{name.shellsplit.join}:#{window}"
+    end
+
+    # These selectors used to reach the shell unquoted. Keep the meaning of a
+    # value that the shell read as one word, such as one that was quoted by hand
+    # in the project file, and take any other value as written.
+    def selector_word(value)
+      words = value.to_s.shellsplit
+      words.size == 1 ? words.first : value.to_s
+    rescue ArgumentError # unmatched quote
+      value.to_s
+    end
+
+    def selector_argument(selector)
+      TmuxArgument.escape(selector).shellescape
     end
   end
 end

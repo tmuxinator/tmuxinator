@@ -103,4 +103,10 @@ describe Tmuxinator::TmuxArgument do
       expect(selectors("editor", "title;").last).to eq "sample:editor.title\\;"
     end
   end
+
+  describe "a captured pane path ending in ';'" do
+    it "does not end the pane command with the ';'" do
+      expect(Tmuxinator::Cli.new.cd_command("/a;")).to eq "cd /a\\;/"
+    end
+  end
 end

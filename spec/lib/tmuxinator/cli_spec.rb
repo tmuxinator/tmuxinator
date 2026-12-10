@@ -868,24 +868,6 @@ describe Tmuxinator::Cli do
           end
         end
 
-        context "a captured pane path ends in ';'" do
-          before do
-            ARGV.replace ["new", name, "existing-session"]
-            allow(Open3).to receive(:capture3).and_return(
-              [tmux_output("editor tiled 1 /a;"), "", success_status],
-              [tmux_output("editor /a;"), "", success_status],
-              ["", "", success_status]
-            )
-          end
-
-          it "does not end the pane command with the ';'" do
-            capture_io { cli.start }
-            config = YAML.safe_load(file.string)
-            expect(config["windows"][0]["editor"]["panes"]).
-              to eq ["cd /a\\;/"]
-          end
-        end
-
         context "captured values cannot be used literally" do
           before do
             ARGV.replace ["new", name, "existing-session"]
