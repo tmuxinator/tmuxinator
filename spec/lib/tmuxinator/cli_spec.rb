@@ -755,6 +755,26 @@ describe Tmuxinator::Cli do
           end
         end
 
+        context "pane path contains shell metacharacters" do
+          let(:pane_path) { "/workspace/app&(1);$dir" }
+
+          before do
+            ARGV.replace ["new", name, "existing-session"]
+            allow(Open3).to receive(:capture3).and_return(
+              ["editor tiled 1 #{pane_path}\n", "", success_status],
+              ["editor #{pane_path}\n", "", success_status],
+              ["", "", success_status]
+            )
+          end
+
+          it "quotes the path in the pane command" do
+            capture_io { cli.start }
+            config = YAML.safe_load(file.string)
+            command = config["windows"][0]["editor"]["panes"][0]
+            expect(command).to eq 'cd /workspace/app\&\(1\)\;\$dir'
+          end
+        end
+
         context "session doesn't exist" do
           before do
             ARGV.replace ["new", name, "sessiondoesnotexist"]

@@ -1,4 +1,6 @@
 ## Unreleased
+### Fixes
+- Quote captured pane paths when creating a project from a session
 ### Misc
 - Test with the latest patch release of each Ruby series in CI
 - Include tmux 3.8a in supported versions list

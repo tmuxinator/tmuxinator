@@ -176,7 +176,7 @@ module Tmuxinator
             window_name,
             layout,
             Array(panes[window_name]).map do |_, pane_path|
-              "cd #{pane_path}"
+              "cd #{pane_path.to_s.shellescape}"
             end
           ]
         end
