@@ -485,7 +485,7 @@ describe Tmuxinator::Config do
           expect(File).to receive(:exist?).
             with(local_yml_default).
             at_least(:once) { true }
-          expect(File).to receive(:read).
+          expect(File).to receive(:binread).
             with(local_yml_default).
             and_return(content)
           expect(described_class.validate).to be_a Tmuxinator::Project
@@ -502,7 +502,7 @@ describe Tmuxinator::Config do
           expect(File).to receive(:exist?).
             with(local_yaml_default).
             at_least(:once) { true }
-          expect(File).to receive(:read).
+          expect(File).to receive(:binread).
             with(local_yaml_default).
             and_return(content)
           expect(described_class.validate).to be_a Tmuxinator::Project

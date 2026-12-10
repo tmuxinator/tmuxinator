@@ -1,5 +1,11 @@
 ## Unreleased
 ### Fixes
+- Read project files and templates as UTF-8, so that non-ASCII projects load
+  and are found again under a C or POSIX locale
+- Pass the session name to tmux without a shell when creating a project from a
+  session
+- Keep window names containing spaces, and keep the panes of windows with the
+  same name apart, when creating a project from a session
 - Keep a trailing `;` in window names, pane titles, roots, the session name and
   pane commands, which tmux otherwise reads as the end of a command
 - Quote the startup window and pane selectors, so that `startup_window` can name

@@ -130,8 +130,17 @@ module Tmuxinator
     end
 
     def self.render_template(template, bndg)
-      content = File.read(template)
+      content = read_template(template)
       bndg.eval(Erubi::Engine.new(content).src)
+    end
+
+    # Templates and project files are read as UTF-8 whatever the locale. A file
+    # that is not valid UTF-8 is read in the locale's encoding.
+    def self.read_template(path)
+      # Check the raw bytes first: reading as UTF-8 can raise while transcoding
+      # to Encoding.default_internal.
+      content = File.binread(path).dup.force_encoding(Encoding::UTF_8)
+      content.valid_encoding? ? content : File.read(path)
     end
 
     def windows
@@ -229,7 +238,7 @@ module Tmuxinator
       # Please see issue #564.
       unescaped_name = name.shellsplit.join("")
 
-      !(sessions !~ /^#{unescaped_name}:/)
+      !(sessions !~ /^#{unescaped_name}:/) || utf8_session?(unescaped_name)
     end
 
     def socket
@@ -443,6 +452,17 @@ module Tmuxinator
     end
 
     private
+
+    # When the locale is not UTF-8, `tmux ls` replaces non-ASCII characters
+    # unless given -u. This is only a fallback, as wrappers set through
+    # tmux_command may not accept -u.
+    def utf8_session?(name)
+      return false if name.ascii_only? || name.encoding != Encoding::UTF_8
+
+      sessions = `#{tmux} -u ls 2> /dev/null`.dup.
+                 force_encoding(Encoding::UTF_8).scrub
+      !(sessions !~ /^#{name}:/)
+    end
 
     def blank?(object)
       (object.respond_to?(:empty?) && object.empty?) || !object
