@@ -373,6 +373,13 @@ root: ~/<%= @settings["workspace"] %>
 ...
 ```
 
+## Project files are code
+
+Treat a project file like a script. ERB tags are evaluated when the file is
+loaded, and project hooks and pane commands are run in your shell. Only load
+project files that you would be willing to run as a script, including a local
+`.tmuxinator.yml` that came with a directory or repository.
+
 ## Starting a session
 
 This will fire up tmux with all the tabs and panes you configured, `start` is aliased to `s`.
