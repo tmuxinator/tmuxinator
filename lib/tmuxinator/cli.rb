@@ -152,34 +152,40 @@ module Tmuxinator
             for tmux version 1.5 or lower."
         end
 
+        # Paths may contain newlines, so mark the end of each record with a
+        # random string. -u stops tmux from replacing control characters,
+        # which would hide them from the checks below.
+        terminator = SecureRandom.hex(16)
         windows, _, s0 = Open3.capture3(<<-CMD)
-          tmux list-windows -t #{session}\
-          -F "#W \#{window_layout} \#{window_active} \#{pane_current_path}"
+          tmux -u list-windows -t #{session}\
+          -F "#W \#{window_layout} \#{window_active} \#{pane_current_path}#{terminator}"
         CMD
         panes, _, s1 = Open3.capture3(<<-CMD)
-          tmux list-panes -s -t #{session} -F "#W \#{pane_current_path}"
+          tmux -u list-panes -s -t #{session}\
+          -F "#W \#{pane_current_path}#{terminator}"
         CMD
         tmux_options, _, s2 = Open3.capture3(<<-CMD)
-          tmux show-options -t #{session}
+          tmux -u show-options -t #{session}
         CMD
-        project_root = tmux_options[/^default-path "(.+)"$/, 1]
 
         unless [s0, s1, s2].all?(&:success?)
           raise "Session '#{session}' doesn't exist."
         end
 
-        # The path is the last field of each line and may contain whitespace,
+        project_root = captured_default_path(tmux_options)
+
+        # The path is the last field of each record and may contain whitespace,
         # so limit the number of splits.
-        panes = panes.each_line.map { |line| line.chomp.split(" ", 2) }.
-                group_by(&:first)
-        windows = windows.each_line.map do |line|
-          window_name, layout, active, path = line.chomp.split(" ", 4)
-          project_root ||= path if active.to_i == 1
+        panes = captured_records(panes, terminator).
+                map { |record| record.split(" ", 2) }.group_by(&:first)
+        windows = captured_records(windows, terminator).map do |record|
+          window_name, layout, active, path = record.split(" ", 4)
+          project_root ||= path if active.to_i == 1 && !path.to_s.empty?
           [
             window_name,
             layout,
             Array(panes[window_name]).map do |_, pane_path|
-              "cd #{pane_path.to_s.shellescape}"
+              cd_command(pane_path)
             end
           ]
         end
@@ -203,6 +209,35 @@ module Tmuxinator
           # tag in the captured values as an expression that renders it back.
           f.write(YAML.dump(yaml).gsub("<%", "<%= '<%' %>"))
         end
+      end
+
+      def captured_default_path(tmux_options)
+        options = tmux_options.dup.force_encoding(Encoding::UTF_8).scrub("\0")
+        path = options[/^default-path "(.*?)"$/m, 1]
+        return if path.nil? || path.empty?
+
+        validate_captured_value(path)
+        path
+      end
+
+      def captured_records(output, terminator)
+        text = output.dup.force_encoding(Encoding::UTF_8)
+        records = text.each_line("#{terminator}\n", chomp: true).to_a
+        records.each { |record| validate_captured_value(record) }
+      end
+
+      # Captured values end up in tmux formats and in keys sent to panes, where
+      # these characters and sequences are not taken literally.
+      def validate_captured_value(value)
+        return if value.valid_encoding? && !value.match?(/[[:cntrl:]]|#[({]/)
+
+        exit! "Cannot create a project from this session: a window name or " \
+              "path contains a control character, '\#(' or '\#{', or is not " \
+              "valid UTF-8."
+      end
+
+      def cd_command(path)
+        path.to_s.empty? ? "cd" : "cd #{path.shellescape}"
       end
 
       def find_project_file(name, local: false)
