@@ -12,6 +12,8 @@
   a window containing spaces, `;` or other shell syntax
 - Recognize a running session whose name contains characters such as `+`, `(` or
   `[`, so that starting its project again does not replace its windows
+- Pass positional arguments and `key=value` settings to local project templates
+  when running `tmuxinator local`
 ### Misc
 - Add a security policy
 

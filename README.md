@@ -373,6 +373,10 @@ root: ~/<%= @settings["workspace"] %>
 ...
 ```
 
+For a local project, omit the project name and use `tmuxinator local`.
+For example, `tmuxinator local foo env=dev` sets `@args[0]` to `"foo"` and
+`@settings["env"]` to `"dev"` in `./.tmuxinator.yml`.
+
 ## Project files are code
 
 Treat a project file like a script. ERB tags are evaluated when the file is
