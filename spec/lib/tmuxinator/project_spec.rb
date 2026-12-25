@@ -217,11 +217,34 @@ describe Tmuxinator::Project do
         expect(project.tmux_has_session?(name)).to be true
       end
 
+      it "matches the name literally when it retries with -u" do
+        name = "caf\u00e9 (dev"
+        allow(project).to receive(:`).with(ls).and_return("caf_ (dev: 1\n")
+        allow(project).to receive(:`).with(utf8_ls).
+          and_return("#{name}: 1\n".b)
+
+        expect(project.tmux_has_session?(name.shellescape)).to be true
+      end
+
       it "returns false when the command does not accept -u" do
         allow(project).to receive(:`).with(ls).and_return("")
         allow(project).to receive(:`).with(utf8_ls).and_return("")
 
         expect(project.tmux_has_session?(name)).to be false
+      end
+    end
+
+    context "a session name with regular expression characters" do
+      before do
+        cmd = "#{project.tmux} ls 2> /dev/null"
+        resp = "c++: 1 windows\napp (dev: 1 windows\n"
+        allow(project).to receive(:`).with(cmd).and_return(resp)
+      end
+
+      it "matches the name literally" do
+        expect(project.tmux_has_session?("c++".shellescape)).to be true
+        expect(project.tmux_has_session?("app (dev".shellescape)).to be true
+        expect(project.tmux_has_session?("a.*".shellescape)).to be false
       end
     end
 
