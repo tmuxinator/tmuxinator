@@ -238,7 +238,8 @@ module Tmuxinator
       # Please see issue #564.
       unescaped_name = name.shellsplit.join("")
 
-      !(sessions !~ /^#{unescaped_name}:/) || utf8_session?(unescaped_name)
+      !(sessions !~ /^#{Regexp.escape(unescaped_name)}:/) ||
+        utf8_session?(unescaped_name)
     end
 
     def socket
@@ -461,7 +462,7 @@ module Tmuxinator
 
       sessions = `#{tmux} -u ls 2> /dev/null`.dup.
                  force_encoding(Encoding::UTF_8).scrub
-      !(sessions !~ /^#{name}:/)
+      !(sessions !~ /^#{Regexp.escape(name)}:/)
     end
 
     def blank?(object)

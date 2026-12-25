@@ -10,6 +10,8 @@
   pane commands, which tmux otherwise reads as the end of a command
 - Quote the startup window and pane selectors, so that `startup_window` can name
   a window containing spaces, `;` or other shell syntax
+- Recognize a running session whose name contains characters such as `+`, `(` or
+  `[`, so that starting its project again does not replace its windows
 ### Misc
 - Add a security policy
 
