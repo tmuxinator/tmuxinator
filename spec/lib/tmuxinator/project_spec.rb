@@ -222,6 +222,7 @@ describe Tmuxinator::Project do
     it "keeps the current session's name when appending" do
       allow_any_instance_of(described_class).to receive_messages(
         current_session_name: "$a\\\\b\\;",
+        current_session_id: "$1",
         tmux_has_session?: true
       )
       project = project_named("x", append: true)
@@ -258,6 +259,137 @@ describe Tmuxinator::Project do
       2.times { project.tmux_session_target }
 
       expect(Tmuxinator::Config).to have_received(:version).once
+    end
+
+    # tmux 3.2 to 3.4 escape a "$" that could start a variable
+    {
+      3.1 => ["a$b", "a${x}", "a$_", "a\\b$c"],
+      3.2 => ["a\\$b", "a\\${x}", "a\\$_", "a\\\\b\\$c"],
+      3.3 => ["a\\$b", "a\\${x}", "a\\$_", "a\\\\b\\$c"],
+      3.4 => ["a\\\\$b", "a\\\\${x}", "a\\\\$_", "a\\\\b\\\\$c"],
+      3.5 => ["a$b", "a${x}", "a$_", "a\\\\b$c"],
+    }.each do |tmux, stored_names|
+      context "a \"$\" in the name on tmux #{tmux}" do
+        let(:version) { tmux }
+
+        ["a$b", "a${x}", "a$_", "a\\b$c"].zip(stored_names).
+          each do |name, stored|
+            it "matches and targets #{name} as tmux stores it" do
+              project = project_named(name)
+              allow(project).to receive(:`).and_return("#{stored}: 1 windows\n")
+
+              expect(project.stored_session_name).to eq(stored)
+              expect(project.tmux_has_session?(project.name)).to be true
+              # 3.4 lists one more backslash than a target takes
+              given = tmux.to_s == "3.4" ? stored.sub("\\\\$", "\\$") : stored
+              target = stored.include?("\\") ? "=#{given}" : name
+              expect(project.tmux_session_target).to eq(target.shellescape)
+            end
+          end
+
+        it "leaves a \"$\" before anything else as it is" do
+          project = project_named("a$1$")
+
+          expect(project.stored_session_name).to eq("a$1$")
+          expect(project.tmux_session_target).to eq("a$1$".shellescape)
+        end
+      end
+    end
+
+    # tmux 2.9 and later read "new-session -s" as a format
+    {
+      "C#" => "C##",
+      "a##b" => "a####b",
+      "\#{host}" => "#\#{host}",
+      "#(date)" => "##(date)",
+      "#[x]" => "#[x]",
+      "a##[b" => "a##[b",
+      "a#;" => "a##\\;",
+    }.each do |name, argument|
+      it "creates a session named #{name}" do
+        project = project_named(name)
+
+        expect(project.tmux_new_session_command).
+          to include("new-session -d -s #{argument.shellescape} ")
+        expect(project.stored_session_name).to eq(name)
+      end
+    end
+
+    # 2.7 to 3.1 read "##[" as "#["
+    [2.7, 2.8, 3.1].each do |tmux|
+      context "tmux #{tmux}" do
+        let(:version) { tmux }
+
+        {
+          "a##b" => "a####b",
+          "#(date)" => "##(date)",
+          "#[x]" => "##[x]",
+          "a##[b" => "a####[b",
+        }.each do |name, argument|
+          it "creates a session named #{name}" do
+            expect(project_named(name).tmux_new_session_command).
+              to include("new-session -d -s #{argument.shellescape} ")
+          end
+        end
+      end
+    end
+
+    context "tmux 2.6, which keeps \"#\" in a new session's name" do
+      let(:version) { 2.6 }
+
+      it "does not double it" do
+        expect(project_named("a##b").tmux_new_session_command).
+          to include("new-session -d -s #{'a##b'.shellescape} ")
+      end
+    end
+
+    describe "appending to a current session that has to be targeted by ID" do
+      let(:list_sessions) do
+        format = "\#{session_id} \#{session_name}"
+        "#{tmux} list-sessions -F \"#{format}\" 2> /dev/null"
+      end
+      let(:tmux) { "tmux -L other" }
+
+      def appending(current, sessions)
+        allow_any_instance_of(described_class).to receive_messages(
+          current_session_name: current,
+          tmux_has_session?: true
+        )
+        allow_any_instance_of(described_class).to receive(:`).
+          with(list_sessions).and_return(sessions)
+        project_named_on_socket
+      end
+
+      def project_named_on_socket
+        yaml = {
+          "name" => "x",
+          "socket_name" => "other",
+          "windows" => [{ "editor" => "vim" }],
+        }
+        described_class.new(yaml, append: true)
+      end
+
+      ["$0", "a\\\\$b"].each do |current|
+        it "takes the ID and windows of #{current} from the project's server" do
+          project = appending(current, "$0 first\n$3 #{current}\n")
+          allow(project).to receive_messages(tmux_config: {})
+          expect(project).to receive(:`).at_least(:once).
+            with("#{tmux} list-windows -t \\$3 -F '#I'").and_return("0\n4\n")
+
+          expect(project.windows.first.tmux_window_target).
+            to eq("#{'$3'.shellescape}:5")
+          expect(project.startup_window.shellsplit).to eq(["$3:5"])
+          expect(project.tmux_session_argument).to eq("$3".shellescape)
+        end
+      end
+
+      { "no" => "$0 first\n", "two" => "$1 $0\n$2 $0\n" }.
+        each do |number, sessions|
+          it "fails when #{number} sessions there have the name" do
+            expect { appending("$0", sessions) }.
+              to raise_error("Cannot append to a session that does not exist")
+          end
+        end
     end
 
     context "tmux 3.1, which stores backslashes as written" do
@@ -297,6 +429,23 @@ describe Tmuxinator::Project do
 
           described_class.stop_all
         end
+      end
+
+      # A project that is only probably running is not read, so that its file
+      # and its hooks cannot keep the others from being stopped
+      it "reads only the projects named as a running session" do
+        allow(Tmuxinator::Config).to receive_messages(
+          config_file_basenames: ["a.b", "web"],
+          active_sessions: ["a_b", "web"]
+        )
+        allow(described_class).to receive_messages(current_session_name: "")
+        web = project_named("web")
+        allow(web).to receive(:kill).and_return("web")
+        expect(Tmuxinator::Config).to receive(:validate).once.
+          with(name: "web").and_return(web)
+        expect(Kernel).to receive(:system).once.with("web")
+
+        described_class.stop_all
       end
     end
   end
@@ -678,6 +827,30 @@ describe Tmuxinator::Project do
       it "defaults to the next window index" do
         expect(project_with_append.base_index).to eq 4
       end
+    end
+  end
+
+  describe "the current session's name in append mode" do
+    before do
+      stub_const("ENV", ENV.to_h.merge("TMUX" => "/tmp/tmux,1,0"))
+    end
+
+    it "keeps its spaces and is read once" do
+      asked = 0
+      allow_any_instance_of(described_class).to receive_messages(
+        tmux_has_session?: true
+      )
+      allow_any_instance_of(described_class).to receive(:`) do |_, command|
+        expect(command).to eq('tmux display-message -p "#S"')
+        asked += 1
+        " $work \n"
+      end
+      project = described_class.new(
+        { "name" => "x", "windows" => [{ "editor" => "vim" }] }, append: true
+      )
+
+      2.times { expect(project.name).to eq(" $work ".shellescape) }
+      expect(asked).to eq(1)
     end
   end
 

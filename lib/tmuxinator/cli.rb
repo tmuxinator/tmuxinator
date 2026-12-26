@@ -578,7 +578,10 @@ module Tmuxinator
       end
 
       say "tmuxinator projects:"
-      configs = Tmuxinator::Config.configs(active: options[:active])
+      configs = Tmuxinator::Config.configs(
+        active: options[:active],
+        stored_names: true
+      )
       if options[:newline]
         say configs.join("\n")
       else
