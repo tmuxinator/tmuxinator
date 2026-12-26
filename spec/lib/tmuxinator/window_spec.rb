@@ -88,6 +88,16 @@ describe Tmuxinator::Window do
       it "joins the project root" do
         expect(window.root).to include("/project/tmuxinator/relative")
       end
+
+      it "joins a project root that is escaped for the shell" do
+        allow(project).to receive_messages(root: "/project/my\\ app")
+        expect(window.root).to eq "/project/my\\ app/relative"
+      end
+
+      it "gets a path without a project root" do
+        allow(project).to receive_messages(root: nil, root?: false)
+        expect(window.root).to eq File.expand_path("relative").shellescape
+      end
     end
   end
 
