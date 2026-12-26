@@ -260,6 +260,39 @@ describe Tmuxinator::Project do
       expect(Tmuxinator::Config).to have_received(:version).once
     end
 
+    # tmux 3.2 to 3.4 escape a "$" that could start a variable
+    {
+      3.1 => ["a$b", "a${x}", "a$_", "a\\b$c"],
+      3.2 => ["a\\$b", "a\\${x}", "a\\$_", "a\\\\b\\$c"],
+      3.3 => ["a\\$b", "a\\${x}", "a\\$_", "a\\\\b\\$c"],
+      3.4 => ["a\\\\$b", "a\\\\${x}", "a\\\\$_", "a\\\\b\\\\$c"],
+      3.5 => ["a$b", "a${x}", "a$_", "a\\\\b$c"],
+    }.each do |tmux, stored_names|
+      context "a \"$\" in the name on tmux #{tmux}" do
+        let(:version) { tmux }
+
+        ["a$b", "a${x}", "a$_", "a\\b$c"].zip(stored_names).
+          each do |name, stored|
+            it "matches and targets #{name} as tmux stores it" do
+              project = project_named(name)
+              allow(project).to receive(:`).and_return("#{stored}: 1 windows\n")
+
+              expect(project.stored_session_name).to eq(stored)
+              expect(project.tmux_has_session?(project.name)).to be true
+              target = stored.include?("\\") ? "=#{stored}" : name
+              expect(project.tmux_session_target).to eq(target.shellescape)
+            end
+          end
+
+        it "leaves a \"$\" before anything else as it is" do
+          project = project_named("a$1$")
+
+          expect(project.stored_session_name).to eq("a$1$")
+          expect(project.tmux_session_target).to eq("a$1$".shellescape)
+        end
+      end
+    end
+
     context "tmux 3.1, which stores backslashes as written" do
       let(:version) { 3.1 }
 

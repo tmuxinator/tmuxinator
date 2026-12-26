@@ -36,6 +36,11 @@ module Tmuxinator
     `on_project_exit`) and will be removed in a future release.
     M
 
+    # A "$" that tmux 3.2 to 3.4 escape in a session name
+    VARIABLE_DOLLAR = /\$(?=[A-Za-z_{])/.freeze
+    # Names that tmux 3.2 and later may store with added backslashes
+    ESCAPED_BY_TMUX = Regexp.union("\\", VARIABLE_DOLLAR)
+
     attr_reader :yaml, :force_attach, :force_detach, :custom_name,
                 :no_pre_window
 
@@ -482,15 +487,21 @@ module Tmuxinator
     private
 
     # tmux reads a final "\;" in a new session's name as ";", and 3.2 and later
-    # double the backslashes that are left. In append mode the name comes from
-    # tmux, so it is already in that form.
+    # double the backslashes that are left. 3.2 to 3.4 also put backslashes
+    # before a "$" that could start a variable. In append mode the name comes
+    # from tmux, so it is already in that form.
     def stored_form(session)
       return session if append?
 
       session = tmux_reading(session)
-      return session unless session.include?("\\") && tmux_version >= 3.2
+      return session unless session.match?(ESCAPED_BY_TMUX) &&
+                            tmux_version >= 3.2
 
-      session.gsub("\\") { "\\\\" }
+      session = session.gsub("\\") { "\\\\" }
+      return session if tmux_version >= 3.5
+
+      escape = tmux_version >= 3.4 ? "\\\\" : "\\"
+      session.gsub(VARIABLE_DOLLAR) { "#{escape}$" }
     end
 
     # Whether tmux would read the name as something other than a session name,
@@ -501,7 +512,7 @@ module Tmuxinator
       session = name.shellsplit.join
       special = session.start_with?("=", "@", "%") ||
                 ["~", "{marked}", "{mouse}"].include?(session) ||
-                session.include?("\\")
+                session.include?("\\") || stored_session_name.include?("\\")
       special && tmux_version >= 2.1
     end
 
