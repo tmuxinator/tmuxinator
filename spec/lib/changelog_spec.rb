@@ -111,14 +111,36 @@ describe Changelog do
       SECTION
     end
 
-    it "removes duplicates that differ only in whitespace" do
+    it "removes duplicates that differ only in line endings" do
       write "CHANGELOG.md",
-            "## Unreleased\n### Misc\n- Same entry,\n  wrapped\n"
-      write "changelog.d/a.misc.md", "-  Same\n  entry, wrapped\n"
+            "## Unreleased\r\n### Misc\r\n- Same entry,\r\n  wrapped\r\n"
+      write "changelog.d/a.misc.md", "- Same entry,\n  wrapped\n"
 
       changelog.release("1.1.0")
 
       expect(result).to eq("## 1.1.0\n### Misc\n- Same entry,\n  wrapped\n")
+    end
+
+    it "keeps entries that differ in whitespace, as in code spans" do
+      write "CHANGELOG.md", released
+      write "changelog.d/a.misc.md", "- Allow `a b`\n- Allow `a  b`\n"
+
+      changelog.release("1.1.0")
+
+      expect(result).
+        to start_with("## 1.1.0\n### Misc\n- Allow `a b`\n- Allow `a  b`\n")
+    end
+
+    it "keeps trailing spaces, which break a line in Markdown" do
+      write "CHANGELOG.md",
+            "## Unreleased  \n### Misc  \n- A  \r\n  more  \n  \n#{released}"
+      write "changelog.d/a.fixes.md", "- B  \n  more\n   \n"
+
+      changelog.release("1.1.0")
+
+      section = "## 1.1.0\n### Fixes\n- B  \n  more\n" \
+                "### Misc\n- A  \n  more  \n\n"
+      expect(result).to eq(section + released)
     end
 
     it "reads the files in name order, however they are listed" do
@@ -204,6 +226,8 @@ describe Changelog do
     it_behaves_like "a refusal", /is empty/, "changelog.d/a.misc.md" => " \n"
     it_behaves_like "a refusal", /start each entry/,
                     "changelog.d/a.misc.md" => "A\n"
+    it_behaves_like "a refusal", /start each entry/,
+                    "changelog.d/a.misc.md" => "-  \n"
     it_behaves_like "a refusal", /start each entry/,
                     "changelog.d/a.misc.md" => "- A\n\n### Fixes\n- B\n"
     it_behaves_like "a refusal", /not valid UTF-8/,

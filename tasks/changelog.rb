@@ -55,7 +55,7 @@ class Changelog
     parse_entries(unreleased, entries, "the Unreleased section")
     files = fragments
     files.each { |file| parse_fragment(file, entries) }
-    entries.each_value { |list| list.uniq! { |entry| entry.split.join(" ") } }
+    entries.each_value(&:uniq!)
     [text, preamble, rest, entries, files]
   end
 
@@ -105,8 +105,9 @@ class Changelog
     headings = category.nil?
     entry = nil
     blank = ""
-    lines.map(&:rstrip).each do |line|
-      if line.empty?
+    # Only line endings go: two trailing spaces break a line in Markdown
+    lines.map(&:chomp).each do |line|
+      if line.strip.empty?
         blank += "\n"
         next
       end
@@ -114,7 +115,7 @@ class Changelog
       if headings && line.start_with?("### ")
         category = category_for_heading(line[4..].strip)
         entry = nil
-      elsif category && line.start_with?("- ")
+      elsif category && line =~ /\A- .*\S/
         entries[category] << (entry = line.dup)
       elsif entry && line.start_with?("  ")
         entry << blank << "\n" << line
