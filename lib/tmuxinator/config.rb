@@ -66,7 +66,7 @@ module Tmuxinator
       end
 
       def default?
-        exist?(name: "default")
+        exist?(path: default)
       end
 
       def version

@@ -275,6 +275,17 @@ describe Tmuxinator::Config do
         expect(described_class.default?).to be_falsey
       end
     end
+
+    context "when there is only a local project file" do
+      before do
+        allow(File).to receive(:exist?).with(local_yml_default) { true }
+        allow(File).to receive(:exist?).with(proj_default) { false }
+      end
+
+      it "returns false" do
+        expect(described_class.default?).to be_falsey
+      end
+    end
   end
 
   describe "#configs" do

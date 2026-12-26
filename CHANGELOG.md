@@ -12,6 +12,8 @@
   a window containing spaces, `;` or other shell syntax
 - Recognize a running session whose name contains characters such as `+`, `(` or
   `[`, so that starting its project again does not replace its windows
+- Create a project with `new` or `open` in a directory with a `.tmuxinator.yml`,
+  instead of failing on a missing `default.yml`
 ### Misc
 - Add a security policy
 
