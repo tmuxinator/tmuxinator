@@ -22,6 +22,11 @@ cd <%= root || "." %>
   # Run on_project_first_start command.
   <%= hook_on_project_first_start %>
 
+  <%- if append_by_id? -%>
+  # Append only to the current session.
+  <%= tmux_append_check %>
+
+  <%- end -%>
   <%= tmux_new_session_command %>
 
   <% if Tmuxinator::Config.version < 1.7 %>
