@@ -143,6 +143,17 @@ describe Changelog do
       expect(result).to eq(section + released)
     end
 
+    it "takes an indented ## line in an entry as part of its text" do
+      older = "## 1.0.0\n- y\n  ## z\n"
+      write "CHANGELOG.md",
+            "## Unreleased\n### Misc\n- A\n  ## x\n   ## w\n\n#{older}"
+
+      changelog.release("1.1.0")
+
+      expect(result).
+        to eq("## 1.1.0\n### Misc\n- A\n  ## x\n   ## w\n\n#{older}")
+    end
+
     it "reads the files in name order, however they are listed" do
       write "CHANGELOG.md", released
       write "changelog.d/a.misc.md", "- A\n"
@@ -242,6 +253,10 @@ describe Changelog do
     ["## [Unreleased]", "## Unreleased:", "##Unreleased"].each do |heading|
       it_behaves_like "a refusal", /or a version/,
                       "CHANGELOG.md" => "#{heading}\n### Misc\n- A\n## 1.0.0\n"
+    end
+    ["\uFEFF## Unreleased", " ## Unreleased", "   ## Unreleased"].each do |line|
+      it_behaves_like "a refusal", /or a version/,
+                      "CHANGELOG.md" => "#{line}\n### Misc\n- A\n## 1.0.0\n"
     end
     it_behaves_like "a refusal", /unknown heading/,
                     "CHANGELOG.md" => "## Unreleased\n### Other\n- A\n"

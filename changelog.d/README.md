@@ -5,7 +5,7 @@ Add one new Markdown file here for each change, instead of editing
 
 Name it `<description>.<category>.md`, for example
 `keep-window-names-with-spaces.fixes.md`. Make the description specific to your
-change, using letters, digits, `-` or `_`. The category is one of:
+change, using ASCII letters, digits, `-` or `_`. The category is one of:
 
 | Category       | Heading in `CHANGELOG.md` |
 | -------------- | ------------------------- |

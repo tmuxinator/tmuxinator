@@ -81,8 +81,10 @@ class Changelog
   # "## Unreleased" and everything from the first released version on
   def split(text)
     lines = text.lines
-    # Any level two heading, however it is spaced
-    headings = lines.each_index.select { |i| lines[i] =~ /\A##(?!#)/ }
+    # Any level two heading, even after a byte order mark or a small indent
+    headings = lines.each_index.select do |i|
+      lines[i] =~ /\A\uFEFF? {0,3}##(?!#)/
+    end
     unreleased = headings.select { |i| lines[i] =~ /\A## +Unreleased\s*\z/i }
     version = headings.detect { |i| lines[i] =~ /\A## +#{VERSION}\s*\z/ }
     first = headings.first || lines.size
