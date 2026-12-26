@@ -598,7 +598,8 @@ describe Tmuxinator::Cli do
       end
 
       it "creates and opens a tmuxinator project file" do
-        expect(Kernel).to receive(:system).with(%r{#{path}})
+        expect(Kernel).to receive(:system).
+          with("/bin/sh", "-c", '$EDITOR "$1"', "sh", path)
 
         capture_io { cli.start }
 
@@ -626,7 +627,8 @@ describe Tmuxinator::Cli do
       end
 
       it "opens the existing project file without replacing it" do
-        expect(Kernel).to receive(:system).with(%r{#{path}})
+        expect(Kernel).to receive(:system).
+          with("/bin/sh", "-c", '$EDITOR "$1"', "sh", path)
 
         capture_io { cli.start }
 
@@ -678,7 +680,8 @@ describe Tmuxinator::Cli do
         end
 
         it "just opens the file" do
-          expect(Kernel).to receive(:system).with(%r{#{project_path}})
+          expect(Kernel).to receive(:system).
+            with("/bin/sh", "-c", '$EDITOR "$1"', "sh", project_path)
           capture_io { cli.start }
         end
       end
@@ -709,7 +712,8 @@ describe Tmuxinator::Cli do
         end
 
         it "just opens the file" do
-          expect(Kernel).to receive(:system).with(%r{#{path}})
+          expect(Kernel).to receive(:system).
+            with("/bin/sh", "-c", '$EDITOR "$1"', "sh", path)
           capture_io { cli.start }
         end
       end
@@ -1504,44 +1508,27 @@ describe Tmuxinator::Cli do
       end
     end
 
-    # An ISO-8859-1 locale, where arguments are marked as such
-    context "in an ISO-8859-1 locale" do
-      around do |example|
-        previous = Encoding.default_external
-        Encoding.default_external = Encoding::ISO_8859_1
-        example.run
-      ensure
-        Encoding.default_external = previous
+    # Arguments are marked with the locale's encoding, which need not be UTF-8
+    [
+      "caf\xE9".b.force_encoding("ISO-8859-1"),
+      "a\xA1E".b.force_encoding("Big5-HKSCS"),
+      "a\x81\x91".b.force_encoding("Shift_JIS")
+    ].each do |name|
+      it "writes the #{name.encoding} bytes #{name.b.inspect} as they are" do
+        path = "#{directory}/p.yml"
+
+        described_class.new.generate_project_file(name, path)
+        content = File.binread(path)
+
+        expect(content).to include("\nname: ".b + name.b + "\n".b)
       end
 
-      ["caf\u00e9", "caf\u00e9: x", "\u00e9 <% x %>\nb"].each do |name|
-        it "creates a project named #{name.inspect}" do
-          argument = name.encode(Encoding::ISO_8859_1)
-          path = "#{directory}/#{argument}.yml"
+      it "keeps the #{name.encoding} bytes #{name.b.inspect} in the comment" do
+        path = "#{directory}/#{name.b}\r\n<%".b.force_encoding(name.encoding)
 
-          described_class.new.generate_project_file(argument, path)
-
-          expect(Tmuxinator::Project.load(path).yaml["name"]).to eq(name)
-          expect(File.binread(path).lines.first).not_to include("?")
-        end
+        expect(Tmuxinator::Util.yaml_comment(path).b).
+          to eq("#{directory}/".b + name.b + "  < %".b)
       end
-    end
-
-    it "opens a path that is not valid in the locale's encoding" do
-      path = "#{directory}/d\xFF \u00e9/p.yml"
-      allow(Tmuxinator::Config).to receive_messages(default_project: path,
-                                                    project: path,
-                                                    exist?: true)
-      allow(File).to receive(:exist?).and_return(true)
-      allow(FileUtils).to receive(:copy_file)
-      cli = described_class.new([], {}, {})
-      allow(cli).to receive_messages(yes?: true)
-      expect(Kernel).to receive(:system).
-        with("$EDITOR #{path.b.shellescape}").and_return(true).exactly(3).times
-
-      cli.new_project("p")
-      cli.edit("p")
-      cli.copy("p", "q")
     end
 
     it "keeps the path of the file from being read as ERB or YAML" do
@@ -1554,29 +1541,44 @@ describe Tmuxinator::Cli do
         to eq("# #{directory}/a< %= raise %> b: [.yml\n")
     end
 
-    it "passes the path to the editor as one argument" do
-      name = "web (dev"
-      path = "#{directory}/#{name}.yml"
-      expect(Kernel).to receive(:system).with("$EDITOR #{path.shellescape}").
-        and_return(true).twice
-      allow(Tmuxinator::Config).to receive_messages(default_project: path)
-      cli = described_class.new([], {}, {})
+    describe "opening the editor" do
+      let(:editor) { "#{directory}/editor" }
+      let(:received) { "#{directory}/received" }
 
-      cli.new_project(name)
-      cli.edit(name)
-    end
+      around do |example|
+        previous = ENV["EDITOR"]
+        example.run
+      ensure
+        ENV["EDITOR"] = previous
+      end
 
-    it "passes the copy's path to the editor as one argument" do
-      allow(Tmuxinator::Config).to receive_messages(
-        project: "#{directory}/a b.yml",
-        exist?: true
-      )
-      cli = described_class.new
-      allow(cli).to receive_messages(yes?: false)
-      expect(Kernel).to receive(:system).
-        with("$EDITOR #{"#{directory}/a b.yml".shellescape}")
+      before do
+        File.write(editor, "#!/bin/sh\nprintf '%s\\0' \"$@\" >>'#{received}'\n")
+        File.chmod(0o755, editor)
+        ENV["EDITOR"] = "#{editor} -x"
+        allow(Kernel).to receive(:system).and_call_original
+      end
 
-      cli.copy("a b", "a b")
+      # Bytes that are not UTF-8, and a two-byte character of Shift_JIS whose
+      # second byte a shell escape would separate from the first
+      ["web (dev; $HOME '\"", "d\xFF", "a\x81\x91"].each do |name|
+        it "passes #{name.b.inspect} as one argument, byte for byte" do
+          path = "#{directory}/#{name}.yml".b
+          File.write(path, "")
+          allow(Tmuxinator::Config).to receive_messages(default_project: path,
+                                                        project: path,
+                                                        exist?: true)
+          allow(FileUtils).to receive(:copy_file)
+          cli = described_class.new([], {}, {})
+          allow(cli).to receive_messages(yes?: true)
+
+          cli.new_project(name)
+          cli.edit(name)
+          cli.copy(name, "copy")
+
+          expect(File.binread(received)).to eq("-x\0".b.+(path + "\0".b) * 3)
+        end
+      end
     end
   end
 

@@ -132,7 +132,7 @@ module Tmuxinator
 
       path = config_path(name, local: options[:local])
       if File.exist?(path)
-        Kernel.system("$EDITOR #{path.b.shellescape}") || doctor
+        open_in_editor(path) || doctor
       elsif options[:local] && name.nil?
         exit! Tmuxinator::Config::NO_LOCAL_FILE_MSG
       else
@@ -143,7 +143,13 @@ module Tmuxinator
     no_commands do
       def new_project(name)
         project_file = find_project_file(name, local: options[:local])
-        Kernel.system("$EDITOR #{project_file.b.shellescape}") || doctor
+        open_in_editor(project_file) || doctor
+      end
+
+      # The shell gets the path as an argument, not as part of its command, so
+      # that it reaches the editor unchanged whatever its characters and bytes
+      def open_in_editor(path)
+        Kernel.system("/bin/sh", "-c", '$EDITOR "$1"', "sh", path)
       end
 
       def new_project_with_session(name, session)
@@ -510,7 +516,7 @@ module Tmuxinator
         FileUtils.copy_file(existing_config_path, new_config_path)
       end
 
-      Kernel.system("$EDITOR #{new_config_path.b.shellescape}")
+      open_in_editor(new_config_path)
     end
 
     desc "delete [PROJECT1] [PROJECT2] ...", COMMANDS[:delete]
