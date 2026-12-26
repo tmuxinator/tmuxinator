@@ -16,6 +16,8 @@ Gem::Specification.new do |s|
   s.license       = "MIT"
 
   s.files         = Dir["lib/**/*", "spec/**/*", "bin/*", "completion/*"]
+  # Tests the release tooling in tasks/, which the gem does not ship
+  s.files        -= ["spec/lib/changelog_spec.rb"]
   s.executables   = s.files.grep(%r{^bin/}) { |f| File.basename(f) }
   s.test_files    = s.files.grep(%r{^(test|spec|features)/})
   s.require_paths = ["lib"]

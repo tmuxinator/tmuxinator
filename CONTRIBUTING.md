@@ -27,7 +27,8 @@ should submit a Pull Request!
   require no new tests. If you are adding functionality or fixing a bug,
   we need a test!
 * Run _all_ the tests to ensure nothing else was broken. We only take pull requests with passing tests. You can run the tests with `rake test`.
-* Make a note in the `CHANGELOG.md` file with a brief summary of your change under the heading "Unreleased" at the top of the file. If that heading does not exist, you should add it.
+* Describe your change in a new file in [`changelog.d/`](changelog.d/README.md)
+  instead of editing `CHANGELOG.md`.
 * Check for unnecessary whitespace with `git diff --check` before committing.
 * Structure your commit messages like this:
 
@@ -41,3 +42,20 @@ the particular solution.
 
 * Use "fix", "add", "change" instead of "fixed", "added", "changed" in your commit messages.
 * Push to your fork and submit a pull request.
+
+## Releasing
+
+For maintainers. In a pull request titled `chore: Bump tmuxinator to vX.Y.Z`:
+
+1. Check the open pull requests that still edit `CHANGELOG.md`. Merge them
+   first, or have the entry moved to a file in `changelog.d/`. Merged after the
+   release, such a branch does not conflict, and its lines can land in the
+   section that was just released.
+2. Set the new version in `lib/tmuxinator/version.rb`.
+3. Run `bundle exec rake "changelog:release[X.Y.Z]"`. It adds the version
+   section to `CHANGELOG.md` from the files in `changelog.d/` and anything under
+   an "Unreleased" heading, then removes those files.
+4. Review and commit the result, including the removed files.
+
+Tagging, the GitHub release and publishing the gem happen after the merge and
+are not automated.
