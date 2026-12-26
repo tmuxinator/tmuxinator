@@ -22,13 +22,14 @@ module Tmuxinator
     end
 
     # The value as written in a comment of a project file, which ERB reads too.
-    # In a value that is not UTF-8, only ASCII line breaks and "<%" are changed.
+    # In a value that is not UTF-8, only ASCII control characters, line breaks
+    # among them, and "<%" are changed.
     def self.yaml_comment(value)
       text = value.to_s.dup.force_encoding(Encoding::UTF_8)
       unwritable = YAML_UNWRITABLE
       unless text.valid_encoding?
         text = text.b
-        unwritable = /[\r\n]/
+        unwritable = /[\x00-\x08\x0A-\x1F\x7F]/n
       end
       text.gsub(unwritable, " ").gsub("<%", "< %").
         force_encoding(value.to_s.encoding)

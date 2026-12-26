@@ -1524,10 +1524,11 @@ describe Tmuxinator::Cli do
       end
 
       it "keeps the #{name.encoding} bytes #{name.b.inspect} in the comment" do
-        path = "#{directory}/#{name.b}\r\n<%".b.force_encoding(name.encoding)
+        path = "#{directory}/#{name.b}\x01\r\n\x1B\x7F\t<%".b
+        path.force_encoding(name.encoding)
 
         expect(Tmuxinator::Util.yaml_comment(path).b).
-          to eq("#{directory}/".b + name.b + "  < %".b)
+          to eq("#{directory}/".b + name.b + "     \t< %".b)
       end
     end
 
@@ -1564,7 +1565,7 @@ describe Tmuxinator::Cli do
       ["web (dev; $HOME '\"", "d\xFF", "a\x81\x91"].each do |name|
         it "passes #{name.b.inspect} as one argument, byte for byte" do
           path = "#{directory}/#{name}.yml".b
-          File.write(path, "")
+          allow(File).to receive(:exist?).and_return(true)
           allow(Tmuxinator::Config).to receive_messages(default_project: path,
                                                         project: path,
                                                         exist?: true)
@@ -1576,7 +1577,7 @@ describe Tmuxinator::Cli do
           cli.edit(name)
           cli.copy(name, "copy")
 
-          expect(File.binread(received)).to eq("-x\0".b.+(path + "\0".b) * 3)
+          expect(File.binread(received)).to eq(("-x\0".b + path + "\0".b) * 3)
         end
       end
     end
