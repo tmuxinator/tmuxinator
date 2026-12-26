@@ -41,6 +41,9 @@ describe Tmuxinator::Project do
     FactoryBot.build(:project_with_append)
   end
 
+  # Do not ask a real server about a session that the specs happen to run in
+  before { stub_const("ENV", ENV.to_h.except("TMUX")) }
+
   it "should include Hooks" do
     expect(project).to be_kind_of(Tmuxinator::Hooks::Project)
   end
@@ -341,55 +344,6 @@ describe Tmuxinator::Project do
         expect(project_named("a##b").tmux_new_session_command).
           to include("new-session -d -s #{'a##b'.shellescape} ")
       end
-    end
-
-    describe "appending to a current session that has to be targeted by ID" do
-      let(:list_sessions) do
-        format = "\#{session_id} \#{session_name}"
-        "#{tmux} list-sessions -F \"#{format}\" 2> /dev/null"
-      end
-      let(:tmux) { "tmux -L other" }
-
-      def appending(current, sessions)
-        allow_any_instance_of(described_class).to receive_messages(
-          current_session_name: current,
-          tmux_has_session?: true
-        )
-        allow_any_instance_of(described_class).to receive(:`).
-          with(list_sessions).and_return(sessions)
-        project_named_on_socket
-      end
-
-      def project_named_on_socket
-        yaml = {
-          "name" => "x",
-          "socket_name" => "other",
-          "windows" => [{ "editor" => "vim" }],
-        }
-        described_class.new(yaml, append: true)
-      end
-
-      ["$0", "a\\\\$b"].each do |current|
-        it "takes the ID and windows of #{current} from the project's server" do
-          project = appending(current, "$0 first\n$3 #{current}\n")
-          allow(project).to receive_messages(tmux_config: {})
-          expect(project).to receive(:`).at_least(:once).
-            with("#{tmux} list-windows -t \\$3 -F '#I'").and_return("0\n4\n")
-
-          expect(project.windows.first.tmux_window_target).
-            to eq("#{'$3'.shellescape}:5")
-          expect(project.startup_window.shellsplit).to eq(["$3:5"])
-          expect(project.tmux_session_argument).to eq("$3".shellescape)
-        end
-      end
-
-      { "no" => "$0 first\n", "two" => "$1 $0\n$2 $0\n" }.
-        each do |number, sessions|
-          it "fails when #{number} sessions there have the name" do
-            expect { appending("$0", sessions) }.
-              to raise_error("Cannot append to a session that does not exist")
-          end
-        end
     end
 
     context "tmux 3.1, which stores backslashes as written" do
@@ -830,27 +784,107 @@ describe Tmuxinator::Project do
     end
   end
 
-  describe "the current session's name in append mode" do
+  describe "appending to the current session" do
+    let(:current_id) { "tmux display-message -p \"\#{session_id}\"" }
+    let(:current_pid) { "tmux display-message -p \"\#{pid}\"" }
+    let(:project_pid) do
+      "tmux -L other display-message -p \"\#{pid}\" 2> /dev/null"
+    end
+    let(:answers) do
+      {
+        'tmux display-message -p "#S"' => " $work \n",
+        current_id => "$3\n",
+      }
+    end
+    let(:commands) { [] }
+
     before do
       stub_const("ENV", ENV.to_h.merge("TMUX" => "/tmp/tmux,1,0"))
+      allow_any_instance_of(described_class).to receive(:`) do |_, command|
+        commands << command
+        answers.fetch(command, "")
+      end
     end
 
-    it "keeps its spaces and is read once" do
-      asked = 0
-      allow_any_instance_of(described_class).to receive_messages(
-        tmux_has_session?: true
-      )
-      allow_any_instance_of(described_class).to receive(:`) do |_, command|
-        expect(command).to eq('tmux display-message -p "#S"')
-        asked += 1
-        " $work \n"
-      end
-      project = described_class.new(
-        { "name" => "x", "windows" => [{ "editor" => "vim" }] }, append: true
-      )
+    def appending(settings = {})
+      yaml = { "name" => "x", "windows" => [{ "editor" => "vim" }] }
+      described_class.new(yaml.merge(settings), append: true)
+    end
 
-      2.times { expect(project.name).to eq(" $work ".shellescape) }
-      expect(asked).to eq(1)
+    it "targets it by ID, whatever its name" do
+      answers["tmux list-windows -t \\$3 -F '#I'"] = "0\n4\n"
+      project = appending
+      allow(project).to receive_messages(tmux_config: {})
+
+      expect(project.windows.first.tmux_window_target).
+        to eq("#{'$3'.shellescape}:5")
+      expect(project.startup_window.shellsplit).to eq(["$3:5"])
+      expect(project.tmux_session_argument).to eq("$3".shellescape)
+    end
+
+    it "asks for its name and ID once" do
+      project = appending
+
+      2.times do
+        expect(project.name).to eq(" $work ".shellescape)
+        expect(project.tmux_session_target).to eq("$3".shellescape)
+      end
+      expect(commands).to contain_exactly(
+        'tmux display-message -p "#S"', current_id
+      )
+    end
+
+    it "takes a non-ASCII name in a locale that is not UTF-8" do
+      answers['tmux display-message -p "#S"'] =
+        "caf\u00e9\n".dup.force_encoding(Encoding::US_ASCII)
+
+      expect(appending.name).to eq("caf\u00e9".shellescape)
+    end
+
+    it "refuses outside tmux, and asks tmux for no ID" do
+      stub_const("ENV", ENV.to_h.reject { |key, _| key == "TMUX" })
+
+      expect { appending("socket_name" => "other") }.
+        to raise_error("Cannot append to a session that does not exist")
+      expect(commands).not_to include(current_id)
+    end
+
+    context "for a project with its own server" do
+      let(:settings) { { "socket_name" => "other" } }
+
+      it "appends when the current session is on it" do
+        answers.merge!(current_pid => "42\n", project_pid => "42\n")
+
+        expect(appending(settings).tmux_session_target).
+          to eq("$3".shellescape)
+      end
+
+      # Another server, none running, and tmux before 2.1, which has no "pid"
+      [["42\n", "43\n"], ["42\n", ""], ["\n", "\n"]].each do |current, project|
+        it "refuses when the pids are #{current.inspect}, #{project.inspect}" do
+          answers.merge!(current_pid => current, project_pid => project)
+
+          expect { appending(settings) }.to raise_error(
+            "Cannot append: the current session is not on the tmux server " \
+            "that this project uses"
+          )
+        end
+      end
+    end
+
+    context "tmux before 1.8, which has no session IDs" do
+      let(:answers) { { 'tmux display-message -p "#S"' => "a.b\n" } }
+
+      it "targets an existing session by name" do
+        answers["tmux ls 2> /dev/null"] = "a_b: 1 windows\n"
+
+        expect(appending.tmux_session_target).to eq("a_b")
+      end
+
+      it "refuses a session that it cannot find" do
+        expect { appending }.
+          to raise_error("Cannot append to a session that does not exist")
+      end
     end
   end
 

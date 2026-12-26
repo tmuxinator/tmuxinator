@@ -129,9 +129,21 @@ module Tmuxinator
         raise "Cannot force_attach and force_detach at the same time"
       end
 
-      if append? && !(tmux_has_session?(name) && append_target?)
-        raise "Cannot append to a session that does not exist"
+      validate_append if append?
+    end
+
+    # --append adds to the current session. The project's commands must reach
+    # its server: on another one they would change some other session.
+    def validate_append
+      if ENV.key?("TMUX") && !current_server?
+        raise "Cannot append: the current session is not on the tmux server " \
+              "that this project uses"
       end
+
+      # A session with an ID exists. Without one, look for it by name.
+      return if append_by_id? || tmux_has_session?(name)
+
+      raise "Cannot append to a session that does not exist"
     end
 
     def render
@@ -184,9 +196,11 @@ module Tmuxinator
       name.shellescape
     end
 
-    # Read once, as append mode needs it for the name and every target
+    # Read once, as append mode needs it more than once. tmux gives the bytes of
+    # the name even where the locale, such as "C", cannot hold them.
     def current_session_name
-      @current_session_name ||= super
+      @current_session_name ||=
+        super.dup.force_encoding(Encoding::UTF_8).scrub
     end
 
     # The session name as `tmux ls` and `display-message` show it
@@ -541,32 +555,29 @@ module Tmuxinator
       special && tmux_version >= 2.1
     end
 
-    # tmux reads the current session's name as an ID if it starts with "$", and
-    # 3.4 does not find a listed name with "\\$" in it when told to match it
-    # exactly, so target such a session by its own ID
+    # Whether to target the current session by its ID, which finds it whatever
+    # its name. tmux before 1.8 has no IDs, so the name has to do there.
     def append_by_id?
-      return false unless append?
-      return @append_by_id if defined?(@append_by_id)
-
-      @append_by_id = current_session_name.match?(/\A\$|\\\$/)
+      append? && !current_session_id.nil?
     end
 
-    # The ID, on the server that the project's commands go to, of the session
-    # with the current session's name; nil unless there is just one
+    # The current session's ID; nil outside tmux
     def current_session_id
       return @current_session_id if defined?(@current_session_id)
 
-      format = "\#{session_id} \#{session_name}"
-      ids = `#{tmux} list-sessions -F "#{format}" 2> /dev/null`.each_line.
-            map { |line| line.chomp.partition(" ") }.
-            select { |_, _, session| session == current_session_name }.
-            map(&:first)
-      @current_session_id = (ids.first if ids.one?)
+      id = `tmux display-message -p "\#{session_id}"`.chomp if ENV.key?("TMUX")
+      @current_session_id = (id unless id.to_s.empty?)
     end
 
-    # Whether a session that has to be targeted by its ID has one
-    def append_target?
-      !append_by_id? || !current_session_id.nil?
+    # Whether the project's commands go to the server of the current session.
+    # Its socket, tmux_options or tmux_command may name another one. tmux
+    # before 2.1 has no "pid" to tell them apart, so it answers no for those.
+    def current_server?
+      return true if tmux == "tmux"
+
+      query = "display-message -p \"\#{pid}\""
+      current = `tmux #{query}`.chomp
+      !current.empty? && current == `#{tmux} #{query} 2> /dev/null`.chomp
     end
 
     # Asking tmux runs two commands, and every exact target needs the answer
