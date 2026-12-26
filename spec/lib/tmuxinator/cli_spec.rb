@@ -1504,6 +1504,46 @@ describe Tmuxinator::Cli do
       end
     end
 
+    # An ISO-8859-1 locale, where arguments are marked as such
+    context "in an ISO-8859-1 locale" do
+      around do |example|
+        previous = Encoding.default_external
+        Encoding.default_external = Encoding::ISO_8859_1
+        example.run
+      ensure
+        Encoding.default_external = previous
+      end
+
+      ["caf\u00e9", "caf\u00e9: x", "\u00e9 <% x %>\nb"].each do |name|
+        it "creates a project named #{name.inspect}" do
+          argument = name.encode(Encoding::ISO_8859_1)
+          path = "#{directory}/#{argument}.yml"
+
+          described_class.new.generate_project_file(argument, path)
+
+          expect(Tmuxinator::Project.load(path).yaml["name"]).to eq(name)
+          expect(File.binread(path).lines.first).not_to include("?")
+        end
+      end
+    end
+
+    it "opens a path that is not valid in the locale's encoding" do
+      path = "#{directory}/d\xFF \u00e9/p.yml"
+      allow(Tmuxinator::Config).to receive_messages(default_project: path,
+                                                    project: path,
+                                                    exist?: true)
+      allow(File).to receive(:exist?).and_return(true)
+      allow(FileUtils).to receive(:copy_file)
+      cli = described_class.new([], {}, {})
+      allow(cli).to receive_messages(yes?: true)
+      expect(Kernel).to receive(:system).
+        with("$EDITOR #{path.b.shellescape}").and_return(true).exactly(3).times
+
+      cli.new_project("p")
+      cli.edit("p")
+      cli.copy("p", "q")
+    end
+
     it "keeps the path of the file from being read as ERB or YAML" do
       name = "a<%= raise %>\nb: ["
       path = "#{directory}/#{name}.yml"
