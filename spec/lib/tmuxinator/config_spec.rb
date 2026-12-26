@@ -332,10 +332,51 @@ describe Tmuxinator::Config do
         )
       end
 
-      it "counts those projects as active" do
-        expect(described_class.configs(active: true)).
+      it "counts those projects as active when asked to" do
+        expect(described_class.configs(active: true, stored_names: true)).
           to eq(configs - ["plain"])
-        expect(described_class.configs(active: false)).to eq(["plain"])
+        expect(described_class.configs(active: false, stored_names: true)).
+          to eq(["plain"])
+      end
+
+      it "matches names as written otherwise, as stop-all needs" do
+        expect(described_class).not_to receive(:version)
+
+        expect(described_class.configs(active: true)).to eq([])
+        expect(described_class.configs(active: false)).to eq(configs)
+      end
+    end
+
+    it "passes over a file name that is not valid text" do
+      allow(described_class).to receive_messages(
+        config_file_basenames: ["a.b", "bad\xff.name"],
+        active_sessions: ["a_b"]
+      )
+
+      expect(described_class.configs(active: true, stored_names: true)).
+        to eq(["a.b"])
+    end
+
+    # Each session is left to at most one project
+    {
+      "a project named as the session" =>
+        [["a.b", "a_b"], ["a_b"], ["a_b"]],
+      "a project named as a session with \"$\" as stored" =>
+        [["a$b", "a\\$b"], ["a\\$b"], ["a\\$b"]],
+      "neither of two projects stored alike" =>
+        [["a.b", "a:b"], ["a_b"], []],
+      "a project listed in two directories" =>
+        [["a.b", "a.b"], ["a_b"], ["a.b"]],
+    }.each do |case_name, (names, sessions, active)|
+      it "gives a session to #{case_name}" do
+        allow(described_class).to receive_messages(
+          config_file_basenames: names,
+          active_sessions: sessions,
+          version: 3.3
+        )
+
+        expect(described_class.configs(active: true, stored_names: true)).
+          to eq(active)
       end
     end
 
@@ -346,7 +387,8 @@ describe Tmuxinator::Config do
       )
       expect(described_class).not_to receive(:version)
 
-      expect(described_class.configs(active: true)).to eq(["a.b"])
+      expect(described_class.configs(active: true, stored_names: true)).
+        to eq(["a.b"])
     end
 
     it "lists only projects in $TMUXINATOR_CONFIG when set" do

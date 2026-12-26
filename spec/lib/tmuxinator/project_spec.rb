@@ -222,6 +222,7 @@ describe Tmuxinator::Project do
     it "keeps the current session's name when appending" do
       allow_any_instance_of(described_class).to receive_messages(
         current_session_name: "$a\\\\b\\;",
+        current_session_id: "$1",
         tmux_has_session?: true
       )
       project = project_named("x", append: true)
@@ -302,6 +303,7 @@ describe Tmuxinator::Project do
       "\#{host}" => "#\#{host}",
       "#(date)" => "##(date)",
       "#[x]" => "#[x]",
+      "a##[b" => "a##[b",
       "a#;" => "a##\\;",
     }.each do |name, argument|
       it "creates a session named #{name}" do
@@ -313,8 +315,27 @@ describe Tmuxinator::Project do
       end
     end
 
-    context "tmux before 2.9, which keeps \"#\" in a new session's name" do
-      let(:version) { 2.8 }
+    # 2.7 to 3.1 read "##[" as "#["
+    [2.7, 2.8, 3.1].each do |tmux|
+      context "tmux #{tmux}" do
+        let(:version) { tmux }
+
+        {
+          "a##b" => "a####b",
+          "#(date)" => "##(date)",
+          "#[x]" => "##[x]",
+          "a##[b" => "a####[b",
+        }.each do |name, argument|
+          it "creates a session named #{name}" do
+            expect(project_named(name).tmux_new_session_command).
+              to include("new-session -d -s #{argument.shellescape} ")
+          end
+        end
+      end
+    end
+
+    context "tmux 2.6, which keeps \"#\" in a new session's name" do
+      let(:version) { 2.6 }
 
       it "does not double it" do
         expect(project_named("a##b").tmux_new_session_command).
@@ -322,31 +343,53 @@ describe Tmuxinator::Project do
       end
     end
 
-    it "appends to a current session listed with \"\\\\$\" by its ID" do
-      allow_any_instance_of(described_class).to receive_messages(
-        current_session_name: "a\\\\$b",
-        tmux_has_session?: true
-      )
-      project = project_named("x", append: true)
-      allow(project).to receive(:`).and_return("$3\n")
+    describe "appending to a current session that has to be targeted by ID" do
+      let(:list_sessions) do
+        format = "\#{session_id} \#{session_name}"
+        "#{tmux} list-sessions -F \"#{format}\" 2> /dev/null"
+      end
+      let(:tmux) { "tmux -L other" }
 
-      expect(project.tmux_session_target).to eq("$3".shellescape)
-    end
+      def appending(current, sessions)
+        allow_any_instance_of(described_class).to receive_messages(
+          current_session_name: current,
+          tmux_has_session?: true
+        )
+        allow_any_instance_of(described_class).to receive(:`).
+          with(list_sessions).and_return(sessions)
+        project_named_on_socket
+      end
 
-    it "appends to a current session named like an ID by its own ID" do
-      allow_any_instance_of(described_class).to receive_messages(
-        current_session_name: "$0",
-        tmux_has_session?: true
-      )
-      project = project_named("x", append: true)
-      allow(project).to receive_messages(last_window_index: 0, tmux_config: {})
-      allow(project).to receive(:`).
-        with("tmux display-message -p \"\#{session_id}\"").and_return("$3\n")
+      def project_named_on_socket
+        yaml = {
+          "name" => "x",
+          "socket_name" => "other",
+          "windows" => [{ "editor" => "vim" }],
+        }
+        described_class.new(yaml, append: true)
+      end
 
-      expect(project.windows.first.tmux_window_target).
-        to eq("#{'$3'.shellescape}:1")
-      expect(project.startup_window.shellsplit).to eq(["$3:1"])
-      expect(project.tmux_session_argument).to eq("$3".shellescape)
+      ["$0", "a\\\\$b"].each do |current|
+        it "takes the ID and windows of #{current} from the project's server" do
+          project = appending(current, "$0 first\n$3 #{current}\n")
+          allow(project).to receive_messages(tmux_config: {})
+          expect(project).to receive(:`).at_least(:once).
+            with("#{tmux} list-windows -t \\$3 -F '#I'").and_return("0\n4\n")
+
+          expect(project.windows.first.tmux_window_target).
+            to eq("#{'$3'.shellescape}:5")
+          expect(project.startup_window.shellsplit).to eq(["$3:5"])
+          expect(project.tmux_session_argument).to eq("$3".shellescape)
+        end
+      end
+
+      { "no" => "$0 first\n", "two" => "$1 $0\n$2 $0\n" }.
+        each do |number, sessions|
+          it "fails when #{number} sessions there have the name" do
+            expect { appending("$0", sessions) }.
+              to raise_error("Cannot append to a session that does not exist")
+          end
+        end
     end
 
     describe "a startup_window that tmux would not find by name" do
@@ -425,36 +468,22 @@ describe Tmuxinator::Project do
           described_class.stop_all
         end
       end
-    end
-  end
 
-  describe ".active" do
-    before do
-      allow(Tmuxinator::Config).to receive_messages(
-        configs: ["a.b", "web"],
-        active_sessions: ["a_b", "web"]
-      )
-      allow(Tmuxinator::Config).to receive(:validate) do |options|
-        raise "Failed to parse config file" if options[:name] == failing
+      # A project that is only probably running is not read, so that its file
+      # and its hooks cannot keep the others from being stopped
+      it "reads only the projects named as a running session" do
+        allow(Tmuxinator::Config).to receive_messages(
+          config_file_basenames: ["a.b", "web"],
+          active_sessions: ["a_b", "web"]
+        )
+        allow(described_class).to receive_messages(current_session_name: "")
+        web = project_named("web")
+        allow(web).to receive(:kill).and_return("web")
+        expect(Tmuxinator::Config).to receive(:validate).once.
+          with(name: "web").and_return(web)
+        expect(Kernel).to receive(:system).once.with("web")
 
-        options[:name]
-      end
-    end
-
-    context "a project with a rewritten name that cannot be loaded" do
-      let(:failing) { "a.b" }
-
-      it "leaves it out with a warning" do
-        expect { expect(described_class.active).to eq(["web"]) }.
-          to output(/Skipping a.b: Failed/).to_stderr
-      end
-    end
-
-    context "a project named as its session that cannot be loaded" do
-      let(:failing) { "web" }
-
-      it "raises as before" do
-        expect { described_class.active }.to raise_error(RuntimeError)
+        described_class.stop_all
       end
     end
   end

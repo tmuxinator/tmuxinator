@@ -8,8 +8,9 @@ module Tmuxinator
     # Names that tmux 3.2 and later may store with added backslashes
     ESCAPED_BY_TMUX = Regexp.union("\\", VARIABLE_DOLLAR)
 
-    # tmux does not allow "." or ":" in a name, and reads a target starting
-    # with "$" as a session ID
+    # "." and ":" separate the parts of a target, and tmux before 3.8 rewrites
+    # or refuses them in a session name. A target starting with "$" is read as a
+    # session ID.
     def self.rewrite(name)
       name.tr(".:", "__").sub(/\A\$/, "_")
     end

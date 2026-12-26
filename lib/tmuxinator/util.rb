@@ -10,8 +10,10 @@ module Tmuxinator
       text = value.to_s.dup.force_encoding(Encoding::UTF_8)
       return value unless text.valid_encoding? && !yaml_plain?(text)
 
-      # "\x3c" is "<", so that ERB finds no tag in the value
-      text.to_json.gsub("<") { "\\x3c" }
+      # "\x3c" is "<", so that ERB finds no tag in the value. The template's
+      # other values are not UTF-8 in every locale: keep the value's encoding.
+      quoted = text.to_json.gsub("<") { "\\x3c" }
+      quoted.force_encoding(value.to_s.encoding)
     end
 
     def self.yaml_plain?(text)

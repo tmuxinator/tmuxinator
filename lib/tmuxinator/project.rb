@@ -78,7 +78,7 @@ module Tmuxinator
 
       def active
         Tmuxinator::Config.configs(active: true).
-          map { |config| load_active(config) }.compact
+          map { |config| Config.validate(name: config) }
       end
 
       def stop_all
@@ -88,17 +88,6 @@ module Tmuxinator
       end
 
       private
-
-      # A project whose session is stored under another form of its name is only
-      # probably the one that is running, so a file that cannot be read without
-      # arguments must not keep the other projects from being stopped
-      def load_active(config)
-        Config.validate(name: config)
-      rescue RuntimeError => e
-        raise if Config.active_sessions.include?(config)
-
-        warn "Skipping #{config}: #{e.message}"
-      end
 
       def current?(project)
         project.stored_session_name == current_session_name
@@ -140,7 +129,7 @@ module Tmuxinator
         raise "Cannot force_attach and force_detach at the same time"
       end
 
-      if append? && !tmux_has_session?(name)
+      if append? && !(tmux_has_session?(name) && append_target?)
         raise "Cannot append to a session that does not exist"
       end
     end
@@ -220,15 +209,17 @@ module Tmuxinator
       TmuxArgument.escape_shellescaped(name) if name?
     end
 
-    # The name for "new-session -s", which tmux 2.9 and later read as a format
+    # The name for "new-session -s", which tmux 2.7 and later read as a format
     def tmux_new_session_name
       session = name.shellsplit.join
       return tmux_session_name unless session.include?("#") &&
-                                      tmux_version >= 2.9
+                                      tmux_version >= 2.7
 
-      # "##" means "#", but "#[" is kept as written
+      # "##" means "#", but 3.2 and later keep a run before "[" as written
       escaped = session.gsub(/#+\[?/) do |run|
-        run.end_with?("[") ? run : run * 2
+        next run if run.end_with?("[") && tmux_version >= 3.2
+
+        run.gsub("#", "##")
       end
       TmuxArgument.escape(escaped).shellescape
     end
@@ -330,7 +321,13 @@ module Tmuxinator
     end
 
     def last_window_index
-      `tmux list-windows -F '#I'`.split.last.to_i
+      # A session targeted by its ID is on the project's server, and may not be
+      # the current one
+      command = "tmux list-windows"
+      if append_by_id?
+        command = "#{tmux} list-windows -t #{current_session_id.shellescape}"
+      end
+      `#{command} -F '#I'`.split.last.to_i
     end
 
     def base_index
@@ -549,8 +546,22 @@ module Tmuxinator
       @append_by_id = current_session_name.match?(/\A\$|\\\$/)
     end
 
+    # The ID, on the server that the project's commands go to, of the session
+    # with the current session's name; nil unless there is just one
     def current_session_id
-      @current_session_id ||= `tmux display-message -p "\#{session_id}"`.strip
+      return @current_session_id if defined?(@current_session_id)
+
+      format = "\#{session_id} \#{session_name}"
+      ids = `#{tmux} list-sessions -F "#{format}" 2> /dev/null`.each_line.
+            map { |line| line.chomp.partition(" ") }.
+            select { |_, _, session| session == current_session_name }.
+            map(&:first)
+      @current_session_id = (ids.first if ids.one?)
+    end
+
+    # Whether a session that has to be targeted by its ID has one
+    def append_target?
+      !append_by_id? || !current_session_id.nil?
     end
 
     # Asking tmux runs two commands, and every exact target needs the answer

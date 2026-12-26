@@ -1349,6 +1349,14 @@ describe Tmuxinator::Cli do
       it "is a valid option" do
         expect { capture_io { cli.start } }.to_not raise_error
       end
+
+      it "counts sessions that tmux stores under another name" do
+        ARGV.replace(["list", "--active"])
+        expect(Tmuxinator::Config).to receive(:configs).
+          with(active: true, stored_names: true).and_return([])
+
+        capture_io { cli.start }
+      end
     end
 
     context "no arguments are given" do
@@ -1488,6 +1496,17 @@ describe Tmuxinator::Cli do
 
         expect(File.read(path, encoding: "UTF-8")).
           to include("\nname: #{name}\n")
+      end
+    end
+
+    # In a C locale, arguments are not marked as UTF-8
+    ["caf\u00e9: x", "a: \u00e9"].each do |name|
+      it "creates a project named #{name} from an argument of bytes" do
+        path = "#{directory}/#{name}.yml".b
+
+        described_class.new.generate_project_file(name.b, path)
+
+        expect(Tmuxinator::Project.load(path).yaml["name"]).to eq(name)
       end
     end
 

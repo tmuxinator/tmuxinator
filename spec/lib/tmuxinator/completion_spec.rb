@@ -12,8 +12,9 @@ describe "Bash completion" do
   end
 
   # Completes "tmuxinator <words>" and returns the candidates
-  def complete(*words)
+  def complete(*words, setup: "")
     code = <<-BASH
+      #{setup}
       tmuxinator() {
         case "$1" in
           commands) printf '%s\\n' new start ;;
@@ -44,5 +45,13 @@ describe "Bash completion" do
 
   it "offers project names as written after a command" do
     expect(complete("start", "")).to eq(offered)
+  end
+
+  it "does not end a shell that stops at the first failing command" do
+    setup = "set -e; shopt -s inherit_errexit 2>/dev/null || :"
+
+    expect(complete("pl", setup: setup)).to eq(["plain"])
+    expect(complete("start", "pl", setup: setup)).to eq(["plain"])
+    expect(complete("start", "none", setup: setup)).to eq([])
   end
 end
