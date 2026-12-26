@@ -1452,6 +1452,71 @@ describe Tmuxinator::Cli do
     end
   end
 
+  describe "project names that a shell or YAML reads as something else" do
+    let(:directory) { Dir.mktmpdir }
+
+    before do
+      allow(Tmuxinator::Config).to receive_messages(
+        directory: directory,
+        default?: false
+      )
+    end
+
+    after { FileUtils.remove_entry(directory) }
+
+    [
+      "web (dev", "[x]", "{x}", "a: b", "a #b", "- a", "*a", "&a", "!a", "@a",
+      "'a", "\"a", "~", "null", "0x1A", "2020-01-01", ":a", "a<%= 1 %>",
+      "<% x", "a ", " a", "x;y", "|", ">", "%a", "`a`"
+    ].each do |name|
+      it "creates a project named #{name.inspect}" do
+        allow(Kernel).to receive(:system).and_return(true)
+        path = "#{directory}/#{name}.yml"
+
+        described_class.new.generate_project_file(name, path)
+
+        expect(Tmuxinator::Project.load(path).yaml["name"]).to eq(name)
+      end
+    end
+
+    ["sample", "my project", "web (dev)", "a-b_c.d", "a<b", "caf\u00e9",
+     "it's", "a#b", "123", "true"].each do |name|
+      it "writes #{name} without quotes" do
+        path = "#{directory}/p.yml"
+
+        described_class.new.generate_project_file(name, path)
+
+        expect(File.read(path, encoding: "UTF-8")).
+          to include("\nname: #{name}\n")
+      end
+    end
+
+    it "passes the path to the editor as one argument" do
+      name = "web (dev"
+      path = "#{directory}/#{name}.yml"
+      expect(Kernel).to receive(:system).with("$EDITOR #{path.shellescape}").
+        and_return(true).twice
+      allow(Tmuxinator::Config).to receive_messages(default_project: path)
+      cli = described_class.new([], {}, {})
+
+      cli.new_project(name)
+      cli.edit(name)
+    end
+
+    it "passes the copy's path to the editor as one argument" do
+      allow(Tmuxinator::Config).to receive_messages(
+        project: "#{directory}/a b.yml",
+        exist?: true
+      )
+      cli = described_class.new
+      allow(cli).to receive_messages(yes?: false)
+      expect(Kernel).to receive(:system).
+        with("$EDITOR #{"#{directory}/a b.yml".shellescape}")
+
+      cli.copy("a b", "a b")
+    end
+  end
+
   describe "#create_project" do
     before do
       allow(Tmuxinator::Config).to receive_messages(directory: path)

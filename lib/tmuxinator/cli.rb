@@ -132,7 +132,7 @@ module Tmuxinator
 
       path = config_path(name, local: options[:local])
       if File.exist?(path)
-        Kernel.system("$EDITOR #{path}") || doctor
+        Kernel.system("$EDITOR #{path.shellescape}") || doctor
       elsif options[:local] && name.nil?
         exit! Tmuxinator::Config::NO_LOCAL_FILE_MSG
       else
@@ -143,7 +143,7 @@ module Tmuxinator
     no_commands do
       def new_project(name)
         project_file = find_project_file(name, local: options[:local])
-        Kernel.system("$EDITOR #{project_file}") || doctor
+        Kernel.system("$EDITOR #{project_file.shellescape}") || doctor
       end
 
       def new_project_with_session(name, session)
@@ -510,7 +510,7 @@ module Tmuxinator
         FileUtils.copy_file(existing_config_path, new_config_path)
       end
 
-      Kernel.system("$EDITOR #{new_config_path}")
+      Kernel.system("$EDITOR #{new_config_path.shellescape}")
     end
 
     desc "delete [PROJECT1] [PROJECT2] ...", COMMANDS[:delete]
