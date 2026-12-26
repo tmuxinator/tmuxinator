@@ -3,11 +3,16 @@ _tmuxinator() {
     local word
     word="${COMP_WORDS[COMP_CWORD]}"
 
+    # compgen expands its word list, so it gets the quoted name of a variable,
+    # and read keeps the shell from matching the results against files
     if [ "$COMP_CWORD" -eq 1 ]; then
-        local commands="$(compgen -W "$(tmuxinator commands)" -- "$word")"
-        local projects="$(compgen -W "$(tmuxinator completions start)" -- "$word")"
+        local commands="$(tmuxinator commands)"
+        local projects="$(tmuxinator completions start)"
 
-        COMPREPLY=( $commands $projects )
+        IFS=$' \t\n' read -r -d '' -a COMPREPLY <<< "$(
+            compgen -W '$commands' -- "$word"
+            compgen -W '$projects' -- "$word"
+        )"
     elif [ "$COMP_CWORD" -eq 2 ]; then
         local words
         words=("${COMP_WORDS[@]}")
@@ -15,7 +20,9 @@ _tmuxinator() {
         unset words[$COMP_CWORD]
         local completions
         completions=$(tmuxinator completions "${words[@]}")
-        COMPREPLY=( $(compgen -W "$completions" -- "$word") )
+        IFS=$' \t\n' read -r -d '' -a COMPREPLY <<< "$(
+            compgen -W '$completions' -- "$word"
+        )"
     fi
 }
 
