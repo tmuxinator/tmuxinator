@@ -336,6 +336,44 @@ describe Tmuxinator::Project do
       expect(project.tmux_session_argument).to eq("$3".shellescape)
     end
 
+    describe "a startup_window that tmux would not find by name" do
+      def project_starting_in(window, **yaml)
+        windows = [{ "first" => "vim" }, { window => "vim" }]
+        described_class.new(
+          { "name" => "s", "windows" => windows, "startup_window" => window }.
+            merge(yaml.transform_keys(&:to_s))
+        ).tap do |project|
+          allow(project).to receive(:tmux_config).
+            and_return("base-index" => "1", "pane-base-index" => "0")
+        end
+      end
+
+      [
+        "a.b", ".a", "a.", "=w", "@x", "+x", "-1", "!", "^", "$", "+", "-",
+        "{start}", "{last}", "C#", "a\\b"
+      ].each do |window|
+        it "selects #{window} by its index" do
+          project = project_starting_in(window)
+
+          expect(project.startup_window.shellsplit).to eq(["s:2"])
+          expect(project.tmux_startup_pane_command).to end_with("-t s:2.0")
+        end
+      end
+
+      ["editor", "a:b", "!x", "$x", "a b", "{x}", "~", "a=b"].each do |window|
+        it "selects #{window} by name" do
+          expect(project_starting_in(window).startup_window.shellsplit).
+            to eq(["s:#{window}"])
+        end
+      end
+
+      it "keeps a value that names no configured window" do
+        project = project_starting_in("web", startup_window: "!")
+
+        expect(project.startup_window.shellsplit).to eq(["s:!"])
+      end
+    end
+
     context "tmux 3.1, which stores backslashes as written" do
       let(:version) { 3.1 }
 
