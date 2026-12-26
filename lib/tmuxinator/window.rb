@@ -107,7 +107,7 @@ module Tmuxinator
     end
 
     def tmux_window_target
-      "#{project.name}:#{index + project.base_index}"
+      "#{project.tmux_session_target}:#{index + project.base_index}"
     end
 
     def tmux_pre_window_command
@@ -118,7 +118,7 @@ module Tmuxinator
     end
 
     def tmux_window_command_prefix
-      "#{project.tmux} send-keys -t #{project.name}:#{index + project.base_index}"
+      "#{project.tmux} send-keys -t #{tmux_window_target}"
     end
 
     def tmux_window_name_option

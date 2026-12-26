@@ -38,6 +38,7 @@ describe Tmuxinator::Window do
     before do
       allow(project).to receive_messages(
         name: "test",
+        tmux_session_target: "test",
         tmux: "tmux",
         root: root,
         root?: root?,
@@ -52,6 +53,7 @@ describe Tmuxinator::Window do
     allow(project).to receive_messages(
       tmux: "tmux",
       name: "test",
+      tmux_session_target: "test",
       base_index: 1,
       pane_base_index: 0,
       root: "/project/tmuxinator",

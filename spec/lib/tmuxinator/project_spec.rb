@@ -181,6 +181,126 @@ describe Tmuxinator::Project do
     end
   end
 
+  describe "session names tmux reads as something else" do
+    let(:version) { 3.8 }
+
+    before do
+      allow(Tmuxinator::Config).to receive(:version).and_return(version)
+    end
+
+    def project_named(name, **options)
+      yaml = { "name" => name, "windows" => [{ "editor" => "vim" }] }
+      described_class.new(yaml, **options)
+    end
+
+    ["=a", "@1", "%1", "~", "{marked}", "{mouse}"].each do |name|
+      it "targets #{name} exactly" do
+        project = project_named(name)
+        exact = "=#{name}".shellescape
+
+        expect(project.name).to eq(name.shellescape)
+        expect(project.tmux_kill_session_command).
+          to end_with("kill-session -t #{"=#{name}:".shellescape}")
+        window = project.windows.first
+        expect(window.tmux_window_target).to start_with("#{exact}:")
+        expect(project.startup_window.shellsplit.first).
+          to start_with("=#{name}:")
+      end
+    end
+
+    it "leaves other names as they are" do
+      ["a=b", "a@b", "~work", "!", "c++"].each do |name|
+        expect(project_named(name).tmux_session_target).to eq(name.shellescape)
+      end
+    end
+
+    it "replaces a leading $, which tmux reads as a session ID" do
+      expect(project_named("$0").name).to eq("_0")
+      expect(project_named("a$0").name).to eq("a$0".shellescape)
+    end
+
+    it "keeps the current session's name when appending" do
+      allow_any_instance_of(described_class).to receive_messages(
+        current_session_name: "$a\\\\b\\;",
+        tmux_has_session?: true
+      )
+      project = project_named("x", append: true)
+
+      expect(project.name).to eq("$a\\\\b\\;".shellescape)
+      expect(project.stored_session_name).to eq("$a\\\\b\\;")
+    end
+
+    ["\\a", "a\\b", "trail\\"].each do |name|
+      it "matches and targets #{name} as tmux stores it" do
+        project = project_named(name)
+        stored = name.gsub("\\") { "\\\\" }
+        allow(project).to receive(:`).and_return("#{stored}: 1 windows\n")
+
+        expect(project.tmux_has_session?(project.name)).to be true
+        expect(project.tmux_session_argument).to eq("=#{stored}:".shellescape)
+      end
+    end
+
+    # tmux reads a final "\;" as ";" before it doubles the backslashes
+    { "a\\;" => "a;", "a\\\\;" => "a\\\\;" }.each do |name, stored|
+      it "matches and targets #{name} as tmux stores it" do
+        project = project_named(name)
+        allow(project).to receive(:`).and_return("#{stored}: 1 windows\n")
+
+        expect(project.tmux_has_session?(project.name)).to be true
+        expect(project.tmux_session_argument).to eq("=#{stored}:".shellescape)
+      end
+    end
+
+    it "asks for the tmux version once per project" do
+      project = project_named("a\\b")
+
+      2.times { project.tmux_session_target }
+
+      expect(Tmuxinator::Config).to have_received(:version).once
+    end
+
+    context "tmux 3.1, which stores backslashes as written" do
+      let(:version) { 3.1 }
+
+      it "does not double them" do
+        expect(project_named("a\\b").stored_session_name).to eq("a\\b")
+      end
+
+      it "still reads a final \"\\;\" as \";\"" do
+        expect(project_named("a\\;").stored_session_name).to eq("a;")
+      end
+    end
+
+    context "tmux before 2.1, which has no exact match" do
+      let(:version) { 2.0 }
+
+      it "targets the name as before" do
+        expect(project_named("@1").tmux_session_target).to eq("@1".shellescape)
+      end
+    end
+
+    describe ".stop_all" do
+      ["app (dev)", "aaa dev", "a\\b"].each do |name|
+        it "stops the current session #{name} last" do
+          current = project_named(name)
+          other = project_named("web")
+          allow(described_class).to receive_messages(
+            active: [current, other],
+            current_session_name: current.stored_session_name
+          )
+          allow(current).to receive(:kill).and_return("current")
+          allow(other).to receive(:kill).and_return("other")
+
+          expect(Kernel).to receive(:system).with("other").ordered
+          expect(Kernel).to receive(:system).with("current").ordered
+
+          described_class.stop_all
+        end
+      end
+    end
+  end
+
   describe "#tmux_has_session?" do
     context "no active sessions" do
       before do
