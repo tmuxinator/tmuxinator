@@ -9,11 +9,14 @@
 - Keep a trailing `;` in window names, pane titles, roots, the session name and
   pane commands, which tmux otherwise reads as the end of a command
 - Quote the startup window and pane selectors, so that `startup_window` can name
-  a window containing spaces, `;` or other shell syntax
+  a window containing spaces, `;` or other shell syntax. Shell variables in
+  `startup_window` and `startup_pane` are no longer expanded; use ERB instead,
+  for example `<%= ENV["WIN"] %>`
 - Keep `stop` and `stop-all` from killing another session, and make them work,
   for names starting with `=`, `@` or `%`, and names such as `~`
-- Make a name starting with `$` work, by replacing the `$` with `_`. A session
-  already running under such a name has to be stopped by its ID, which
+- Make a name starting with `$` work, by replacing the `$` with `_`. `stop-all`
+  does not stop such a project yet; use `stop <project>`. A session already
+  running under such a name has to be stopped by its ID, which
   `tmux ls -F '#{session_id} #{session_name}'` shows. The ID starts with `$`,
   so quote it as shown, for example `tmux kill-session -t '$3'`
 - Make names containing a backslash work, so that a second start no longer
@@ -26,8 +29,8 @@
   instead of failing on a missing `default.yml`
 - Stop `--append` before it changes a window when the project's tmux commands do
   not reach the current session, for example because of its socket or a hook,
-  instead of replacing windows of a session on another tmux server (tmux 1.8 and
-  later)
+  instead of adding to or replacing windows of a session on another tmux server
+  (tmux 1.8 and later)
 - Add windows to the current session with `--append` on tmux 3.8 when its name
   contains "." or ":", and in a locale such as "C" when its name is not ASCII
 - Insert project names in Bash completion quoted, and names with spaces whole:
