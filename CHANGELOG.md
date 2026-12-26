@@ -12,7 +12,10 @@
   a window containing spaces, `;` or other shell syntax
 - Keep `stop` and `stop-all` from killing another session, and make them work,
   for names starting with `=`, `@` or `%`, and names such as `~`
-- Make a name starting with `$` work, by replacing the `$` with `_`
+- Make a name starting with `$` work, by replacing the `$` with `_`. A session
+  already running under such a name has to be stopped by its ID, which
+  `tmux ls -F '#{session_id} #{session_name}'` shows. The ID starts with `$`,
+  so quote it as shown, for example `tmux kill-session -t '$3'`
 - Make names containing a backslash work, so that a second start no longer
   replaces their windows
 - Stop the current session last in `stop-all` when its name has spaces,
