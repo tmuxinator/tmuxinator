@@ -204,7 +204,7 @@ module Tmuxinator
     def tmux_session_target
       return current_session_id.shellescape if append_by_id?
 
-      exact_target? ? "=#{stored_session_name}".shellescape : name
+      exact_target? ? "=#{target_session_name}".shellescape : name
     end
 
     # The session as a whole target, escaped for the shell
@@ -212,7 +212,7 @@ module Tmuxinator
       return current_session_id.shellescape if append_by_id?
       return tmux_session_name unless exact_target?
 
-      "=#{stored_session_name}:".shellescape
+      "=#{target_session_name}:".shellescape
     end
 
     # The session name as an argument to tmux
@@ -516,10 +516,15 @@ module Tmuxinator
     private
 
     # In append mode the name comes from tmux, so it is already as tmux has it
-    def stored_form(session)
+    def stored_form(session, listed: true)
       return session if append?
 
-      SessionName.stored(session) { tmux_version }
+      SessionName.stored(session, listed: listed) { tmux_version }
+    end
+
+    # The session name as a target has to give it
+    def target_session_name
+      stored_form(name.shellsplit.join, listed: false)
     end
 
     # Whether tmux would read the name as something other than a session name,
@@ -530,14 +535,18 @@ module Tmuxinator
       session = name.shellsplit.join
       special = session.start_with?("=", "@", "%") ||
                 ["~", "{marked}", "{mouse}"].include?(session) ||
-                session.include?("\\") || stored_session_name.include?("\\")
+                session.include?("\\") || stored_form(session).include?("\\")
       special && tmux_version >= 2.1
     end
 
     # tmux reads the current session's name as an ID if it starts with "$", and
-    # no prefix makes it read a name, so target that session by its own ID
+    # 3.4 does not find a listed name with "\\$" in it when told to match it
+    # exactly, so target such a session by its own ID
     def append_by_id?
-      append? && current_session_name.start_with?("$")
+      return false unless append?
+      return @append_by_id if defined?(@append_by_id)
+
+      @append_by_id = current_session_name.match?(/\A\$|\\\$/)
     end
 
     def current_session_id

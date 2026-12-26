@@ -279,7 +279,9 @@ describe Tmuxinator::Project do
 
               expect(project.stored_session_name).to eq(stored)
               expect(project.tmux_has_session?(project.name)).to be true
-              target = stored.include?("\\") ? "=#{stored}" : name
+              # 3.4 lists one more backslash than a target takes
+              given = tmux.to_s == "3.4" ? stored.sub("\\\\$", "\\$") : stored
+              target = stored.include?("\\") ? "=#{given}" : name
               expect(project.tmux_session_target).to eq(target.shellescape)
             end
           end
@@ -318,6 +320,17 @@ describe Tmuxinator::Project do
         expect(project_named("a##b").tmux_new_session_command).
           to include("new-session -d -s #{'a##b'.shellescape} ")
       end
+    end
+
+    it "appends to a current session listed with \"\\\\$\" by its ID" do
+      allow_any_instance_of(described_class).to receive_messages(
+        current_session_name: "a\\\\$b",
+        tmux_has_session?: true
+      )
+      project = project_named("x", append: true)
+      allow(project).to receive(:`).and_return("$3\n")
+
+      expect(project.tmux_session_target).to eq("$3".shellescape)
     end
 
     it "appends to a current session named like an ID by its own ID" do

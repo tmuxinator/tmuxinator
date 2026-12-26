@@ -20,10 +20,11 @@ module Tmuxinator
     end
 
     # The name as `tmux ls` shows a new session called +name+. 3.2 and later
-    # double the backslashes, and 3.2 to 3.4 also put backslashes before a "$"
-    # that could start a variable. The block gives the tmux version, and is only
-    # called when it matters.
-    def self.stored(name)
+    # double the backslashes, and 3.2 to 3.4 also put a backslash before a "$"
+    # that could start a variable. 3.4 lists a second one, which a target must
+    # not have: pass listed: false for that form. The block gives the tmux
+    # version, and is only called when it matters.
+    def self.stored(name, listed: true)
       session = tmux_reading(name)
       return session unless session.match?(ESCAPED_BY_TMUX)
 
@@ -33,7 +34,7 @@ module Tmuxinator
       session = session.gsub("\\") { "\\\\" }
       return session if version >= 3.5
 
-      escape = version >= 3.4 ? "\\\\" : "\\"
+      escape = listed && version >= 3.4 ? "\\\\" : "\\"
       session.gsub(VARIABLE_DOLLAR) { "#{escape}$" }
     end
   end
