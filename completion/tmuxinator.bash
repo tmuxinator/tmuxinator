@@ -38,9 +38,10 @@ _tmuxinator_reply() {
         *)
             # readline replaces only a part of a word that mixes quotes
             if [[ ${word//\\?/} == *[\'\"]* ]]; then return 0; fi
-            # without -r, read removes the backslashes as the shell would; it
-            # fails for a word that ends in a lone one
-            IFS= read prefix <<< "$word" || return 0
+            # without -r, read removes the backslashes as the shell would. It
+            # also drops a lone one at the end, which readline leaves when the
+            # names go on with different escaped characters, and then fails
+            IFS= read prefix <<< "$word" || :
             ;;
     esac
 

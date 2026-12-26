@@ -104,11 +104,20 @@ describe "Bash completion" do
       "back\\\\" => ["back\\slash"],
       "'back" => ["backslash"],
       "\"back\\s" => [],
-      "back\\" => [],
+      "back\\" => ["backslash", "back\\slash"],
     }.each do |typed, names|
       it "offers #{names} for #{typed}" do
         expect(complete("start", typed)).to eq(names)
       end
+    end
+  end
+
+  # readline leaves "a\" for "a\ b" and "a\$c", and must get both again
+  context "with names that go on with different escaped characters" do
+    let(:projects) { ["a b", "a$c"] }
+
+    it "offers them for the backslash that they share" do
+      expect(complete("start", "a\\")).to eq(projects)
     end
   end
 
