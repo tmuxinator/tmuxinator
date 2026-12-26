@@ -2,6 +2,7 @@
 
 require "erubi"
 require "fileutils"
+require "json"
 require "securerandom"
 require "shellwords"
 require "thor"

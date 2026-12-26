@@ -1452,6 +1452,94 @@ describe Tmuxinator::Cli do
     end
   end
 
+  describe "project names that a shell or YAML reads as something else" do
+    let(:directory) { Dir.mktmpdir }
+
+    before do
+      allow(Tmuxinator::Config).to receive_messages(
+        directory: directory,
+        default?: false
+      )
+    end
+
+    after { FileUtils.remove_entry(directory) }
+
+    [
+      "web (dev", "[x]", "{x}", "a: b", "a #b", "- a", "*a", "&a", "!a", "@a",
+      "'a", "\"a", "~", "null", "0x1A", "2020-01-01", ":a", "a<%= 1 %>",
+      "<% x", "a ", " a", "x;y", "|", ">", "%a", "`a`", "false", "False",
+      "[]", "{}", "[a]", "[1, 2]", "<% x %>", "a\nb", "a\r\nb: [", "a\rb",
+      "a\u007Fb", "a\u0085b", "a\u009Fb", "a\u2028b", "a\u2029b", "a\uFFFEb"
+    ].each do |name|
+      it "creates a project named #{name.inspect}" do
+        allow(Kernel).to receive(:system).and_return(true)
+        path = "#{directory}/#{name}.yml"
+
+        described_class.new.generate_project_file(name, path)
+
+        expect(Tmuxinator::Project.load(path).yaml["name"]).to eq(name)
+      end
+    end
+
+    ["sample", "my project", "web (dev)", "a-b_c.d", "a<b", "caf\u00e9",
+     "it's", "a#b", "123", "1.5", "true"].each do |name|
+      it "writes #{name} without quotes" do
+        path = "#{directory}/p.yml"
+
+        described_class.new.generate_project_file(name, path)
+
+        expect(File.read(path, encoding: "UTF-8")).
+          to include("\nname: #{name}\n")
+      end
+    end
+
+    # In a C locale, arguments are not marked as UTF-8
+    ["caf\u00e9: x", "a: \u00e9"].each do |name|
+      it "creates a project named #{name} from an argument of bytes" do
+        path = "#{directory}/#{name}.yml".b
+
+        described_class.new.generate_project_file(name.b, path)
+
+        expect(Tmuxinator::Project.load(path).yaml["name"]).to eq(name)
+      end
+    end
+
+    it "keeps the path of the file from being read as ERB or YAML" do
+      name = "a<%= raise %>\nb: ["
+      path = "#{directory}/#{name}.yml"
+
+      described_class.new.generate_project_file(name, path)
+
+      expect(File.foreach(path).first).
+        to eq("# #{directory}/a< %= raise %> b: [.yml\n")
+    end
+
+    it "passes the path to the editor as one argument" do
+      name = "web (dev"
+      path = "#{directory}/#{name}.yml"
+      expect(Kernel).to receive(:system).with("$EDITOR #{path.shellescape}").
+        and_return(true).twice
+      allow(Tmuxinator::Config).to receive_messages(default_project: path)
+      cli = described_class.new([], {}, {})
+
+      cli.new_project(name)
+      cli.edit(name)
+    end
+
+    it "passes the copy's path to the editor as one argument" do
+      allow(Tmuxinator::Config).to receive_messages(
+        project: "#{directory}/a b.yml",
+        exist?: true
+      )
+      cli = described_class.new
+      allow(cli).to receive_messages(yes?: false)
+      expect(Kernel).to receive(:system).
+        with("$EDITOR #{"#{directory}/a b.yml".shellescape}")
+
+      cli.copy("a b", "a b")
+    end
+  end
+
   describe "#create_project" do
     before do
       allow(Tmuxinator::Config).to receive_messages(directory: path)
