@@ -481,11 +481,14 @@ module Tmuxinator
 
     private
 
-    # tmux 3.2 and later double the backslashes in a new session's name. In
-    # append mode the name comes from tmux, so it is already in that form.
+    # tmux reads a final "\;" in a new session's name as ";", and 3.2 and later
+    # double the backslashes that are left. In append mode the name comes from
+    # tmux, so it is already in that form.
     def stored_form(session)
-      return session if append? || !session.include?("\\")
-      return session if Tmuxinator::Config.version < 3.2
+      return session if append?
+
+      session = tmux_reading(session)
+      return session unless session.include?("\\") && tmux_version >= 3.2
 
       session.gsub("\\") { "\\\\" }
     end
@@ -499,7 +502,12 @@ module Tmuxinator
       special = session.start_with?("=", "@", "%") ||
                 ["~", "{marked}", "{mouse}"].include?(session) ||
                 session.include?("\\")
-      special && Tmuxinator::Config.version >= 2.1
+      special && tmux_version >= 2.1
+    end
+
+    # Asking tmux runs two commands, and every exact target needs the answer
+    def tmux_version
+      @tmux_version ||= Tmuxinator::Config.version
     end
 
     # When the locale is not UTF-8, `tmux ls` replaces non-ASCII characters

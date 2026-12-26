@@ -221,13 +221,13 @@ describe Tmuxinator::Project do
 
     it "keeps the current session's name when appending" do
       allow_any_instance_of(described_class).to receive_messages(
-        current_session_name: "$a\\\\b",
+        current_session_name: "$a\\\\b\\;",
         tmux_has_session?: true
       )
       project = project_named("x", append: true)
 
-      expect(project.name).to eq("$a\\\\b".shellescape)
-      expect(project.stored_session_name).to eq("$a\\\\b")
+      expect(project.name).to eq("$a\\\\b\\;".shellescape)
+      expect(project.stored_session_name).to eq("$a\\\\b\\;")
     end
 
     ["\\a", "a\\b", "trail\\"].each do |name|
@@ -241,11 +241,34 @@ describe Tmuxinator::Project do
       end
     end
 
+    # tmux reads a final "\;" as ";" before it doubles the backslashes
+    { "a\\;" => "a;", "a\\\\;" => "a\\\\;" }.each do |name, stored|
+      it "matches and targets #{name} as tmux stores it" do
+        project = project_named(name)
+        allow(project).to receive(:`).and_return("#{stored}: 1 windows\n")
+
+        expect(project.tmux_has_session?(project.name)).to be true
+        expect(project.tmux_session_argument).to eq("=#{stored}:".shellescape)
+      end
+    end
+
+    it "asks for the tmux version once per project" do
+      project = project_named("a\\b")
+
+      2.times { project.tmux_session_target }
+
+      expect(Tmuxinator::Config).to have_received(:version).once
+    end
+
     context "tmux 3.1, which stores backslashes as written" do
       let(:version) { 3.1 }
 
       it "does not double them" do
         expect(project_named("a\\b").stored_session_name).to eq("a\\b")
+      end
+
+      it "still reads a final \"\\;\" as \";\"" do
+        expect(project_named("a\\;").stored_session_name).to eq("a;")
       end
     end
 
