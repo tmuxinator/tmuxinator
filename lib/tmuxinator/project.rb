@@ -189,11 +189,14 @@ module Tmuxinator
 
     # The session part of a target such as "session:1", escaped for the shell
     def tmux_session_target
+      return current_session_id.shellescape if append_by_id?
+
       exact_target? ? "=#{stored_session_name}".shellescape : name
     end
 
     # The session as a whole target, escaped for the shell
     def tmux_session_argument
+      return current_session_id.shellescape if append_by_id?
       return tmux_session_name unless exact_target?
 
       "=#{stored_session_name}:".shellescape
@@ -527,6 +530,16 @@ module Tmuxinator
                 ["~", "{marked}", "{mouse}"].include?(session) ||
                 session.include?("\\") || stored_session_name.include?("\\")
       special && tmux_version >= 2.1
+    end
+
+    # tmux reads the current session's name as an ID if it starts with "$", and
+    # no prefix makes it read a name, so target that session by its own ID
+    def append_by_id?
+      append? && current_session_name.start_with?("$")
+    end
+
+    def current_session_id
+      @current_session_id ||= `tmux display-message -p "\#{session_id}"`.strip
     end
 
     # Asking tmux runs two commands, and every exact target needs the answer

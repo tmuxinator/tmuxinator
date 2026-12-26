@@ -320,6 +320,22 @@ describe Tmuxinator::Project do
       end
     end
 
+    it "appends to a current session named like an ID by its own ID" do
+      allow_any_instance_of(described_class).to receive_messages(
+        current_session_name: "$0",
+        tmux_has_session?: true
+      )
+      project = project_named("x", append: true)
+      allow(project).to receive_messages(last_window_index: 0, tmux_config: {})
+      allow(project).to receive(:`).
+        with("tmux display-message -p \"\#{session_id}\"").and_return("$3\n")
+
+      expect(project.windows.first.tmux_window_target).
+        to eq("#{'$3'.shellescape}:1")
+      expect(project.startup_window.shellsplit).to eq(["$3:1"])
+      expect(project.tmux_session_argument).to eq("$3".shellescape)
+    end
+
     context "tmux 3.1, which stores backslashes as written" do
       let(:version) { 3.1 }
 
