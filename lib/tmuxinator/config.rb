@@ -141,12 +141,12 @@ module Tmuxinator
         configs = config_file_basenames
 
         if active == true
-          configs &= active_sessions
+          running_configs(configs).uniq
         elsif active == false
-          configs -= active_sessions
+          configs - running_configs(configs)
+        else
+          configs
         end
-
-        configs
       end
 
       # List the names of all config files relative to the config directory.
@@ -227,6 +227,23 @@ module Tmuxinator
       alias :project_in_local :local_project
 
       private
+
+      # The configs with a running session called after them, either as written
+      # or as tmux stores it. Project files are not read, so a project whose
+      # "name" differs from its file name is not found.
+      def running_configs(configs)
+        sessions = active_sessions
+        tmux_version = nil
+
+        configs.select do |config|
+          next true if sessions.include?(config)
+
+          stored = SessionName.stored(SessionName.rewrite(config)) do
+            tmux_version ||= version
+          end
+          sessions.include?(stored)
+        end
+      end
 
       def asset_path(asset)
         "#{File.dirname(__FILE__)}/assets/#{asset}"

@@ -321,6 +321,34 @@ describe Tmuxinator::Config do
         to eq ["dup/local-dup", "local-dup", "xdg"]
     end
 
+    context "when tmux stores a session under another name" do
+      let(:configs) { ["$a", "a$b", "a.b:c", "plain", "a\\b"] }
+
+      before do
+        allow(described_class).to receive_messages(
+          config_file_basenames: configs,
+          active_sessions: ["_a", "a\\\\$b", "a_b_c", "a\\\\b"],
+          version: 3.4
+        )
+      end
+
+      it "counts those projects as active" do
+        expect(described_class.configs(active: true)).
+          to eq(configs - ["plain"])
+        expect(described_class.configs(active: false)).to eq(["plain"])
+      end
+    end
+
+    it "does not ask for the tmux version for ordinary names" do
+      allow(described_class).to receive_messages(
+        config_file_basenames: ["a.b", "other"],
+        active_sessions: ["a_b"]
+      )
+      expect(described_class).not_to receive(:version)
+
+      expect(described_class.configs(active: true)).to eq(["a.b"])
+    end
+
     it "lists only projects in $TMUXINATOR_CONFIG when set" do
       allow(ENV).to receive(:[]).with("TMUXINATOR_CONFIG").
         and_return "#{fixtures_dir}/TMUXINATOR_CONFIG"

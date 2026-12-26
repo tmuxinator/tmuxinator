@@ -36,11 +36,6 @@ module Tmuxinator
     `on_project_exit`) and will be removed in a future release.
     M
 
-    # A "$" that tmux 3.2 to 3.4 escape in a session name
-    VARIABLE_DOLLAR = /\$(?=[A-Za-z_{])/.freeze
-    # Names that tmux 3.2 and later may store with added backslashes
-    ESCAPED_BY_TMUX = Regexp.union("\\", VARIABLE_DOLLAR)
-
     attr_reader :yaml, :force_attach, :force_detach, :custom_name,
                 :no_pre_window
 
@@ -76,7 +71,7 @@ module Tmuxinator
 
       def active
         Tmuxinator::Config.configs(active: true).
-          map { |config| Config.validate(name: config) }
+          map { |config| load_active(config) }.compact
       end
 
       def stop_all
@@ -86,6 +81,17 @@ module Tmuxinator
       end
 
       private
+
+      # A project whose session is stored under another form of its name is only
+      # probably the one that is running, so a file that cannot be read without
+      # arguments must not keep the other projects from being stopped
+      def load_active(config)
+        Config.validate(name: config)
+      rescue RuntimeError => e
+        raise if Config.active_sessions.include?(config)
+
+        warn "Skipping #{config}: #{e.message}"
+      end
 
       def current?(project)
         project.stored_session_name == current_session_name
@@ -176,9 +182,9 @@ module Tmuxinator
         end
       return if blank?(name)
 
-      name = name.to_s.tr(".:", "__")
-      # tmux reads a target starting with "$" as a session ID
-      name = name.sub(/\A\$/, "_") unless append?
+      name = name.to_s
+      # In append mode the name is that of an existing session
+      name = append? ? name.tr(".:", "__") : SessionName.rewrite(name)
       name.shellescape
     end
 
@@ -502,22 +508,11 @@ module Tmuxinator
 
     private
 
-    # tmux reads a final "\;" in a new session's name as ";", and 3.2 and later
-    # double the backslashes that are left. 3.2 to 3.4 also put backslashes
-    # before a "$" that could start a variable. In append mode the name comes
-    # from tmux, so it is already in that form.
+    # In append mode the name comes from tmux, so it is already as tmux has it
     def stored_form(session)
       return session if append?
 
-      session = tmux_reading(session)
-      return session unless session.match?(ESCAPED_BY_TMUX) &&
-                            tmux_version >= 3.2
-
-      session = session.gsub("\\") { "\\\\" }
-      return session if tmux_version >= 3.5
-
-      escape = tmux_version >= 3.4 ? "\\\\" : "\\"
-      session.gsub(VARIABLE_DOLLAR) { "#{escape}$" }
+      SessionName.stored(session) { tmux_version }
     end
 
     # Whether tmux would read the name as something other than a session name,
@@ -637,19 +632,15 @@ module Tmuxinator
     # value that the shell read as one word, such as one that was quoted by hand
     # in the project file, and take any other value as written.
     def selector_word(value, configured)
-      name = tmux_reading(value.to_s)
-      return name if configured.any? { |other| tmux_reading(other) == name }
+      name = SessionName.tmux_reading(value.to_s)
+      if configured.any? { |other| SessionName.tmux_reading(other) == name }
+        return name
+      end
 
       words = value.to_s.shellsplit
       words.size == 1 ? words.first : value.to_s
     rescue ArgumentError # unmatched quote
       value.to_s
-    end
-
-    # The name tmux stores for a configured value, where a final "\;" stands
-    # for ";".
-    def tmux_reading(value)
-      value.sub(/\\;\z/) { ";" }
     end
 
     def window_definitions

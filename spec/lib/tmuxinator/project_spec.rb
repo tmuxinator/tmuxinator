@@ -377,6 +377,37 @@ describe Tmuxinator::Project do
     end
   end
 
+  describe ".active" do
+    before do
+      allow(Tmuxinator::Config).to receive_messages(
+        configs: ["a.b", "web"],
+        active_sessions: ["a_b", "web"]
+      )
+      allow(Tmuxinator::Config).to receive(:validate) do |options|
+        raise "Failed to parse config file" if options[:name] == failing
+
+        options[:name]
+      end
+    end
+
+    context "a project with a rewritten name that cannot be loaded" do
+      let(:failing) { "a.b" }
+
+      it "leaves it out with a warning" do
+        expect { expect(described_class.active).to eq(["web"]) }.
+          to output(/Skipping a.b: Failed/).to_stderr
+      end
+    end
+
+    context "a project named as its session that cannot be loaded" do
+      let(:failing) { "web" }
+
+      it "raises as before" do
+        expect { described_class.active }.to raise_error(RuntimeError)
+      end
+    end
+  end
+
   describe "#tmux_has_session?" do
     context "no active sessions" do
       before do
