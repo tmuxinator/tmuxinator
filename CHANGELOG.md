@@ -1,4 +1,4 @@
-## Unreleased
+## 3.4.4
 ### Fixes
 - Read project files and templates as UTF-8, so that non-ASCII projects load
   and are found again under a C or POSIX locale
@@ -24,8 +24,37 @@
   `[`, so that starting its project again does not replace its windows
 - Create a project with `new` or `open` in a directory with a `.tmuxinator.yml`,
   instead of failing on a missing `default.yml`
+- Stop `--append` before it changes a window when the project's tmux commands do
+  not reach the current session, for example because of its socket or a hook,
+  instead of replacing windows of a session on another tmux server (tmux 1.8 and
+  later)
+- Add windows to the current session with `--append` on tmux 3.8 when its name
+  contains "." or ":", and in a locale such as "C" when its name is not ASCII
+- Insert project names in Bash completion quoted, and names with spaces whole:
+  names containing "$", backticks or "*" were expanded by the shell
+- Make `new`, `edit` and `copy` work for project names with spaces or
+  characters such as "(" or ";", which the shell read as part of its command
+- Write names such as "[x]", "a: b" or "false" to new project files as text,
+  and keep ERB tags and line breaks in a name out of the file's first comment
+- Resolve a relative window root when the project root contains spaces or other
+  characters that need quoting
+- Create sessions whose names contain "#" under that name on tmux 2.7 and
+  later, which read it as a format: "a##b" became "a#b" and "#(...)" ran as a
+  command
+- Set up, find and stop sessions whose names have "$" before a letter, "_"
+  or "{" on tmux 3.2 to 3.4, which only got their first window
+- Add windows to the current session with `--append` when its name starts
+  with "$", instead of refusing because the session does not exist
+- Add windows to the current session with `--append` when its name starts or
+  ends with a space, instead of to a session named without it
+- Show projects such as "a.b", whose session tmux stores under another form of
+  the name, as running in `list --active`
+- Select the `startup_window` named in the project file when tmux would read
+  its name as something else, such as "a.b", "=w" or "!"
 ### Misc
 - Add a security policy
+- Add changelog entries as separate files in `changelog.d/`, so that pull
+  requests no longer conflict in `CHANGELOG.md`
 
 ## 3.4.3
 ### Fixes
