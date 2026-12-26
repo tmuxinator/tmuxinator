@@ -204,6 +204,19 @@ module Tmuxinator
       TmuxArgument.escape_shellescaped(name) if name?
     end
 
+    # The name for "new-session -s", which tmux 2.9 and later read as a format
+    def tmux_new_session_name
+      session = name.shellsplit.join
+      return tmux_session_name unless session.include?("#") &&
+                                      tmux_version >= 2.9
+
+      # "##" means "#", but "#[" is kept as written
+      escaped = session.gsub(/#+\[?/) do |run|
+        run.end_with?("[") ? run : run * 2
+      end
+      TmuxArgument.escape(escaped).shellescape
+    end
+
     # The project root as an argument to tmux
     def tmux_root
       TmuxArgument.escape_shellescaped(root) if root?
@@ -439,7 +452,7 @@ module Tmuxinator
       return if append?
 
       window = windows.first.tmux_window_name_option
-      "#{tmux} new-session -d -s #{tmux_session_name} #{window}"
+      "#{tmux} new-session -d -s #{tmux_new_session_name} #{window}"
     end
 
     def tmux_kill_session_command

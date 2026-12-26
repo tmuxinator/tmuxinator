@@ -293,6 +293,33 @@ describe Tmuxinator::Project do
       end
     end
 
+    # tmux 2.9 and later read "new-session -s" as a format
+    {
+      "C#" => "C##",
+      "a##b" => "a####b",
+      "\#{host}" => "#\#{host}",
+      "#(date)" => "##(date)",
+      "#[x]" => "#[x]",
+      "a#;" => "a##\\;",
+    }.each do |name, argument|
+      it "creates a session named #{name}" do
+        project = project_named(name)
+
+        expect(project.tmux_new_session_command).
+          to include("new-session -d -s #{argument.shellescape} ")
+        expect(project.stored_session_name).to eq(name)
+      end
+    end
+
+    context "tmux before 2.9, which keeps \"#\" in a new session's name" do
+      let(:version) { 2.8 }
+
+      it "does not double it" do
+        expect(project_named("a##b").tmux_new_session_command).
+          to include("new-session -d -s #{'a##b'.shellescape} ")
+      end
+    end
+
     context "tmux 3.1, which stores backslashes as written" do
       let(:version) { 3.1 }
 
