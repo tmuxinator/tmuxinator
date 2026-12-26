@@ -901,6 +901,73 @@ describe Tmuxinator::Project do
     end
   end
 
+  describe "a startup_window that tmux would not find by name" do
+    def project_starting_in(window, **yaml)
+      windows = [{ "first" => "vim" }, { window => "vim" }]
+      described_class.new(
+        { "name" => "s", "windows" => windows, "startup_window" => window }.
+          merge(yaml.transform_keys(&:to_s))
+      ).tap do |project|
+        allow(project).to receive(:tmux_config).
+          and_return("base-index" => "1", "pane-base-index" => "0")
+      end
+    end
+
+    [
+      "a.b", ".a", "a.", "=w", "@x", "+x", "-1", "!", "^", "$", "+", "-",
+      "{start}", "{last}", "C#", "a\\b"
+    ].each do |window|
+      it "selects #{window} by its index" do
+        project = project_starting_in(window)
+
+        expect(project.startup_window.shellsplit).to eq(["s:2"])
+        expect(project.tmux_startup_pane_command).to end_with("-t s:2.0")
+      end
+    end
+
+    ["editor", "a:b", "!x", "$x", "a b", "{x}", "~", "a=b"].each do |window|
+      it "selects #{window} by name" do
+        expect(project_starting_in(window).startup_window.shellsplit).
+          to eq(["s:#{window}"])
+      end
+    end
+
+    ["'a.b'", '"a.b"', "a\\.b"].each do |quoted|
+      it "selects a.b given as #{quoted} by its index" do
+        project = project_starting_in("a.b", startup_window: quoted)
+
+        expect(project.startup_window.shellsplit).to eq(["s:2"])
+      end
+    end
+
+    # A final "\;" is read as ";" once, in the value and in each window name
+    ["a.\\\\;", "'a.\\\\;'"].each do |value|
+      it "tells apart names that differ in backslashes, given #{value}" do
+        windows = ["beg", "a.\\;", "a.\\\\;"].map { |name| { name => "vim" } }
+        project = project_starting_in(
+          "a", windows: windows, startup_window: value
+        )
+
+        expect(project.startup_window.shellsplit).to eq(["s:3"])
+      end
+    end
+
+    # Projects use digits as an index, which tmux tries before a name
+    ["1", 1].each do |index|
+      it "leaves #{index.inspect} to tmux, even if a window has that name" do
+        project = project_starting_in("1", startup_window: index)
+
+        expect(project.startup_window.shellsplit).to eq(["s:1"])
+      end
+    end
+
+    it "keeps a value that names no configured window" do
+      project = project_starting_in("web", startup_window: "!")
+
+      expect(project.startup_window.shellsplit).to eq(["s:!"])
+    end
+  end
+
   describe "#startup_pane" do
     context "with startup pane configured" do
       it "returns the configured pane target" do

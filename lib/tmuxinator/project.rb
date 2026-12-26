@@ -36,6 +36,13 @@ module Tmuxinator
     `on_project_exit`) and will be removed in a future release.
     M
 
+    # Window names that a tmux target reads as something else: "." starts a
+    # pane, "=", "@", "+" and "-" change what follows, and some words mean a
+    # window by its place. tmux may also store "#" or "\\" in another form.
+    MISREAD_WINDOW_NAME =
+      /[.#\\]|\A[=@+-]|\A(?:[!^$]|\{(?:start|last|end|next|previous)\})\z/.
+      freeze
+
     attr_reader :yaml, :force_attach, :force_detach, :custom_name,
                 :no_pre_window
 
@@ -647,9 +654,23 @@ module Tmuxinator
     end
 
     def startup_window_selector
-      window = selector_word(yaml["startup_window"] || base_index,
-                             configured_window_names)
+      value = (yaml["startup_window"] || base_index).to_s
+      window = startup_window_index(value) ||
+               selector_word(value, configured_window_names)
       "#{tmux_session_target.shellsplit.join}:#{window}"
+    end
+
+    # The index of the configured window that +value+ names, if tmux would not
+    # find it by that name. Digits are left to tmux, which reads them as an
+    # index first.
+    def startup_window_index(value)
+      names = configured_window_names.map { |other| tmux_reading(other) }
+      name = tmux_reading(value)
+      name = tmux_reading(shell_word(value)) unless names.include?(name)
+      return unless name.match?(MISREAD_WINDOW_NAME)
+
+      position = names.index(name)
+      base_index + position if position
     end
 
     # A value naming a configured window or pane means that name. Otherwise,
@@ -660,10 +681,14 @@ module Tmuxinator
       name = tmux_reading(value.to_s)
       return name if configured.any? { |other| tmux_reading(other) == name }
 
-      words = value.to_s.shellsplit
-      words.size == 1 ? words.first : value.to_s
+      shell_word(value.to_s)
+    end
+
+    def shell_word(value)
+      words = value.shellsplit
+      words.size == 1 ? words.first : value
     rescue ArgumentError # unmatched quote
-      value.to_s
+      value
     end
 
     # The name tmux stores for a configured value
