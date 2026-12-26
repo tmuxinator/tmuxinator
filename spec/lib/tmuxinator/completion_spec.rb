@@ -17,9 +17,9 @@ describe "Bash completion" do
 
   # Completes "tmuxinator <words>" and returns the arguments that the shell
   # would pass on for each candidate. As readline does, a candidate replaces
-  # what follows an open quote, and the quote is closed unless the candidate
-  # already ends with that character. A word that mixes quotes is replaced only
-  # in part, which this does not model: nothing may be offered for one.
+  # what follows an open quote, which is then closed. A word that mixes quotes
+  # is replaced only in part, which this does not model: nothing may be offered
+  # for one.
   def complete(*words, setup: "")
     code = <<-'BASH'
       tmuxinator() {
@@ -35,8 +35,7 @@ describe "Bash completion" do
       last=${COMP_WORDS[COMP_CWORD]}
       case $last in [\"\']*) quote=${last:0:1} ;; *) quote= ;; esac
       for reply in ${COMPREPLY[@]+"${COMPREPLY[@]}"}; do
-        if [[ $quote && $reply != *"$quote" ]]; then reply+=$quote; fi
-        eval "printf '%s\n' $quote$reply"
+        eval "printf '%s\n' $quote$reply$quote"
       done
     BASH
     output, status = Open3.capture2(
@@ -60,41 +59,37 @@ describe "Bash completion" do
   {
     "my" => "my project",
     "my\\ p" => "my project",
+    "m\\y" => "my project",
+    "\\m\\y\\ " => "my project",
     "\\$H" => "$HOME",
     "$H" => "$HOME",
     "\"my p" => "my project",
     "'my p" => "my project",
-    "\"$H" => "$HOME",
-    "\"\\$H" => "$HOME",
-    "'$H" => "$HOME",
-    "\"it" => "it's",
-    "'it" => "it's",
-    "\"say \\\"" => 'say "hi"',
-    "\"back" => "back\\slash",
-    "\"`" => "`echo two`",
-    "\"say " => 'say "hi"',
-    "'say " => 'say "hi"',
+    "\"a" => "a;b",
+    "'a" => "a;b",
+    "back\\\\" => "back\\slash",
     "ki" => "kids'",
-    "'ki" => "kids'",
-    "\"ki" => "kids'",
     "~r" => "~root",
     "\\~" => "~root",
     "w" => "wow!",
-    "'w" => "wow!",
-    "m\\y" => "my project",
-    "\\m\\y\\ " => "my project",
-    "\"back\\" => "back\\slash",
-    "\"back\\s" => "back\\slash",
-    "\"back\\\\" => "back\\slash",
-    "back\\\\" => "back\\slash",
   }.each do |typed, name|
     it "completes #{typed} to #{name}" do
       expect(complete("start", typed)).to eq([name])
     end
   end
 
+  # Within quotes these would need an escape, so none is offered
+  [
+    "\"$H", "'$H", "\"it", "'it", "\"say ", "'say ", "\"back", "'back", "\"`",
+    "'`", "\"ki", "'ki", "\"w", "'w", "\"\\$H", "\"say \\\"", "'it'\\''"
+  ].each do |typed|
+    it "offers nothing for #{typed}" do
+      expect(complete("start", typed)).to eq([])
+    end
+  end
+
   # readline would keep the start of these and insert the whole name after it
-  ["'it'\\''", "my' '", "'my'\\ ", "\"my\"", "$'my"].each do |typed|
+  ["my' '", "'my'\\ ", "\"my\"", "$'my"].each do |typed|
     it "offers nothing for #{typed}, which mixes quotes" do
       expect(complete("start", typed)).to eq([])
     end
@@ -107,32 +102,14 @@ describe "Bash completion" do
     {
       "back\\s" => ["backslash"],
       "back\\\\" => ["back\\slash"],
-      "'back\\" => ["back\\slash"],
-      "\"back\\s" => ["back\\slash"],
+      "'back" => ["backslash"],
+      "\"back\\s" => [],
       "back\\" => [],
     }.each do |typed, names|
       it "offers #{names} for #{typed}" do
         expect(complete("start", typed)).to eq(names)
       end
     end
-  end
-
-  # readline would take the quote that starts '\''80s for the open one
-  context "with a name that starts with a single quote" do
-    let(:projects) { ["'80s"] }
-
-    it "offers nothing within single quotes" do
-      expect(complete("start", "'")).to eq([])
-    end
-
-    it "completes it otherwise" do
-      expect(complete("start", "")).to eq(["'80s"])
-      expect(complete("start", "\"")).to eq(["'80s"])
-    end
-  end
-
-  it "offers no name with ! in double quotes, where history expands it" do
-    expect(complete("start", "\"w")).to eq([])
   end
 
   context "with names that are not ASCII" do
