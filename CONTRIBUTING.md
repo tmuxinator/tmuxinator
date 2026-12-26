@@ -47,11 +47,15 @@ the particular solution.
 
 For maintainers. In a pull request titled `chore: Bump tmuxinator to vX.Y.Z`:
 
-1. Set the new version in `lib/tmuxinator/version.rb`.
-2. Run `bundle exec rake "changelog:release[X.Y.Z]"`. It adds the version
+1. Check the open pull requests that still edit `CHANGELOG.md`. Merge them
+   first, or have the entry moved to a file in `changelog.d/`. Merged after the
+   release, such a branch does not conflict, and its lines can land in the
+   section that was just released.
+2. Set the new version in `lib/tmuxinator/version.rb`.
+3. Run `bundle exec rake "changelog:release[X.Y.Z]"`. It adds the version
    section to `CHANGELOG.md` from the files in `changelog.d/` and anything under
    an "Unreleased" heading, then removes those files.
-3. Review and commit the result, including the removed files.
+4. Review and commit the result, including the removed files.
 
 Tagging, the GitHub release and publishing the gem happen after the merge and
 are not automated.

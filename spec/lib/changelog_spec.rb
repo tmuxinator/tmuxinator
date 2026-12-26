@@ -7,7 +7,9 @@ require_relative "../../tasks/changelog"
 describe Changelog do
   let(:root) { Dir.mktmpdir }
   let(:changelog) { described_class.new(root) }
-  let(:released) { "## 1.0.0\n### Fixes\n-  Odd   spacing \r\n\n## 0.9\n- x" }
+  let(:released) do
+    "## 1.0.0\n### Fixes\n-  Odd   spacing \r\n\n## Misc\n- x\n## 0.9.0\n- y"
+  end
 
   after { FileUtils.remove_entry(root) }
 
@@ -87,6 +89,94 @@ describe Changelog do
       SECTION
     end
 
+    it "allows blank lines in entry files and under Unreleased" do
+      write "CHANGELOG.md",
+            "## Unreleased\n\n### Misc\n\n- A\n\n  more\n\n#{released}"
+      write "changelog.d/a.fixes.md", "\n- B\n\n  more\n\n- C\n \n"
+
+      changelog.release("1.1.0")
+
+      expect(result).to eq(<<~SECTION + released)
+        ## 1.1.0
+        ### Fixes
+        - B
+
+          more
+        - C
+        ### Misc
+        - A
+
+          more
+
+      SECTION
+    end
+
+    it "removes duplicates that differ only in whitespace" do
+      write "CHANGELOG.md",
+            "## Unreleased\n### Misc\n- Same entry,\n  wrapped\n"
+      write "changelog.d/a.misc.md", "-  Same\n  entry, wrapped\n"
+
+      changelog.release("1.1.0")
+
+      expect(result).to eq("## 1.1.0\n### Misc\n- Same entry,\n  wrapped\n")
+    end
+
+    it "reads the files in name order, however they are listed" do
+      write "CHANGELOG.md", released
+      write "changelog.d/a.misc.md", "- A\n"
+      write "changelog.d/b.misc.md", "- B\n"
+      allow(Dir).to receive(:children).and_wrap_original do |original, path|
+        original.call(path).sort.reverse
+      end
+
+      changelog.release("1.1.0")
+
+      expect(result).to start_with("## 1.1.0\n### Misc\n- A\n- B\n")
+    end
+
+    it "keeps the text above the first version" do
+      header = "# Changelog\n\nAll changes.\n\n"
+      write "CHANGELOG.md",
+            "#{header}## Unreleased\n### Misc\n- A\n\n#{released}"
+
+      changelog.release("1.1.0")
+
+      expect(result).to eq("#{header}## 1.1.0\n### Misc\n- A\n\n#{released}")
+    end
+
+    it "does not take dots in the version to match other characters" do
+      write "CHANGELOG.md", "#{released}\n## 1.100\n"
+      write "changelog.d/a.misc.md", "- A\n"
+
+      changelog.release("1.1.0")
+
+      expect(result).to start_with("## 1.1.0\n")
+    end
+
+    it "keeps the file mode" do
+      write "CHANGELOG.md", released
+      write "changelog.d/a.misc.md", "- A\n"
+      File.chmod(0o640, File.join(root, "CHANGELOG.md"))
+
+      changelog.release("1.1.0")
+
+      mode = File.stat(File.join(root, "CHANGELOG.md")).mode
+      expect(mode & 0o777).to eq(0o640)
+    end
+
+    it "leaves everything as it was when writing fails" do
+      write "CHANGELOG.md", released
+      write "changelog.d/a.misc.md", "- A\n"
+      before = contents
+      allow(File).to receive(:binwrite).and_wrap_original do |original, path, _|
+        original.call(path, "partial")
+        raise Errno::ENOSPC
+      end
+
+      expect { changelog.release("1.1.0") }.to raise_error(Errno::ENOSPC)
+      expect(contents).to eq(before)
+    end
+
     it "releases an Unreleased section without any files" do
       write "CHANGELOG.md", "## Unreleased\n### Misc\n- Note\n\n#{released}"
 
@@ -116,6 +206,19 @@ describe Changelog do
                     "changelog.d/a.misc.md" => "A\n"
     it_behaves_like "a refusal", /start each entry/,
                     "changelog.d/a.misc.md" => "- A\n\n### Fixes\n- B\n"
+    it_behaves_like "a refusal", /not valid UTF-8/,
+                    "changelog.d/a.misc.md" => "- \xFF\n"
+    it_behaves_like "a refusal", /only have one/,
+                    "CHANGELOG.md" => "## Unreleased\n## Unreleased\n"
+    ["## Misc", "##Unreleased", "## [Unreleased]"].each do |heading|
+      it_behaves_like "a refusal", /unexpected line/,
+                      "CHANGELOG.md" => "## Unreleased\n### Misc\n- A\n" \
+                                        "#{heading}\n- B\n## 1.0.0\n"
+    end
+    ["## [Unreleased]", "## Unreleased:", "##Unreleased"].each do |heading|
+      it_behaves_like "a refusal", /or a version/,
+                      "CHANGELOG.md" => "#{heading}\n### Misc\n- A\n## 1.0.0\n"
+    end
     it_behaves_like "a refusal", /unknown heading/,
                     "CHANGELOG.md" => "## Unreleased\n### Other\n- A\n"
     it_behaves_like "a refusal", /unexpected line/,
@@ -125,7 +228,9 @@ describe Changelog do
     it_behaves_like "a refusal", /already has/,
                     { "changelog.d/a.misc.md" => "- A\n" }, "1.0.0"
     it_behaves_like "a refusal", /nothing to release/, {}
-    it_behaves_like "a refusal", /expected a version/,
-                    { "changelog.d/a.misc.md" => "- A\n" }, ""
+    ["", "v1.1.0", "1.1", "1.1.0 ", "1.1.0\n", "1.1.0-rc"].each do |version|
+      it_behaves_like "a refusal", /expected a version/,
+                      { "changelog.d/a.misc.md" => "- A\n" }, version
+    end
   end
 end

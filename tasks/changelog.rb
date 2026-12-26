@@ -15,6 +15,8 @@ class Changelog
     "tmux" => "tmux",
   }.freeze
 
+  VERSION = /\d+\.\d+\.\d+(?:\.[0-9A-Za-z]+)*/.freeze
+
   def initialize(root)
     @path = File.join(root, "CHANGELOG.md")
     @directory = File.join(root, "changelog.d")
@@ -26,19 +28,19 @@ class Changelog
   end
 
   def release(version)
-    unless version =~ /\A\d+\.\d+\.\d+(\.[0-9A-Za-z]+)*\z/
+    unless version =~ /\A#{VERSION}\z/
       raise Error, "expected a version such as 1.2.3, got #{version.inspect}"
     end
 
     text, preamble, rest, entries, files = pending
-    if text =~ /^## v?#{Regexp.escape(version)}[ \t\r]*$/
+    if text.lines.any? { |line| line.split == ["##", version] }
       raise Error, "CHANGELOG.md already has a #{version} section"
     end
     raise Error, "nothing to release" if entries.values.all?(&:empty?)
 
     section = section_for(version, entries)
     section += "\n" unless rest.empty?
-    File.binwrite(@path, preamble + section + rest)
+    replace(preamble + section + rest)
     files.each { |file| File.delete(file) }
   end
 
@@ -50,7 +52,7 @@ class Changelog
     text = read(@path)
     preamble, unreleased, rest = split(text)
     entries = CATEGORIES.keys.map { |category| [category, []] }.to_h
-    parse_unreleased(unreleased, entries)
+    parse_entries(unreleased, entries, "the Unreleased section")
     files = fragments
     files.each { |file| parse_fragment(file, entries) }
     entries.each_value { |list| list.uniq! { |entry| entry.split.join(" ") } }
@@ -64,29 +66,44 @@ class Changelog
     text
   end
 
+  # Writes through a temporary file, so that a failure cannot truncate the
+  # changelog
+  def replace(text)
+    temporary = "#{@path}.tmp"
+    File.binwrite(temporary, text)
+    File.chmod(File.stat(@path).mode, temporary)
+    File.rename(temporary, @path)
+  ensure
+    File.delete(temporary) if File.exist?(temporary)
+  end
+
   # Splits into the text before the first version, the lines under
   # "## Unreleased" and everything from the first released version on
   def split(text)
     lines = text.lines
-    first = lines.index { |line| line.start_with?("## ") } || lines.size
-    headings = lines.each_index.select do |index|
-      lines[index] =~ /\A## +Unreleased\s*\z/i
-    end
-    unless headings.empty? || headings == [first]
+    # Any level two heading, however it is spaced
+    headings = lines.each_index.select { |i| lines[i] =~ /\A##(?!#)/ }
+    unreleased = headings.select { |i| lines[i] =~ /\A## +Unreleased\s*\z/i }
+    version = headings.detect { |i| lines[i] =~ /\A## +#{VERSION}\s*\z/ }
+    first = headings.first || lines.size
+    unless unreleased.empty? || unreleased == [first]
       raise Error, "CHANGELOG.md may only have one Unreleased section, " \
                    "above all versions"
     end
-
-    last = first
-    unless headings.empty?
-      offset = lines.drop(first + 1).index { |line| line.start_with?("## ") }
-      last = offset ? first + 1 + offset : lines.size
+    unless unreleased.any? || first == (version || lines.size)
+      raise Error, "CHANGELOG.md: expected \"## Unreleased\" or a version, " \
+                   "got #{lines[first].rstrip.inspect}"
     end
+
+    last = unreleased.any? ? version || lines.size : first
     [lines[0...first].join, lines[(first + 1)...last] || [], lines[last..].join]
   end
 
-  def parse_unreleased(lines, entries)
-    category = entry = nil
+  # Adds the entries in lines to their categories. Without a category, each
+  # group of entries needs a "### " heading that names one.
+  def parse_entries(lines, entries, source, category = nil)
+    headings = category.nil?
+    entry = nil
     blank = ""
     lines.map(&:rstrip).each do |line|
       if line.empty?
@@ -94,7 +111,7 @@ class Changelog
         next
       end
 
-      if line.start_with?("### ")
+      if headings && line.start_with?("### ")
         category = category_for_heading(line[4..].strip)
         entry = nil
       elsif category && line.start_with?("- ")
@@ -102,7 +119,9 @@ class Changelog
       elsif entry && line.start_with?("  ")
         entry << blank << "\n" << line
       else
-        raise Error, "unexpected line under Unreleased: #{line.inspect}"
+        raise Error, "unexpected line in #{source}: #{line.inspect} (start " \
+                     "each entry with \"- \" and indent the lines that " \
+                     "continue it by two spaces)"
       end
       blank = ""
     end
@@ -129,18 +148,10 @@ class Changelog
                    "of these categories: #{CATEGORIES.keys.join(', ')}"
     end
 
-    lines = read(file).rstrip.lines.map(&:rstrip)
-    raise Error, "#{name} is empty" if lines.empty?
+    lines = read(file).lines
+    raise Error, "#{name} is empty" if lines.all? { |line| line.strip.empty? }
 
-    unless lines.first.start_with?("- ") &&
-           lines.all? { |line| line.start_with?("- ", "  ") }
-      raise Error, "#{name}: start each entry with \"- \" and indent the " \
-                   "lines that continue it by two spaces"
-    end
-
-    lines.slice_before { |line| line.start_with?("- ") }.each do |entry|
-      entries[category] << entry.join("\n")
-    end
+    parse_entries(lines, entries, name, category)
   end
 
   def section_for(version, entries)
