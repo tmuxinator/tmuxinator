@@ -767,6 +767,18 @@ describe Tmuxinator::Project do
       end
     end
 
+    # A final "\;" is read as ";" once, in the value and in each window name
+    ["a.\\\\;", "'a.\\\\;'"].each do |value|
+      it "tells apart names that differ in backslashes, given #{value}" do
+        windows = ["beg", "a.\\;", "a.\\\\;"].map { |name| { name => "vim" } }
+        project = project_starting_in(
+          "a", windows: windows, startup_window: value
+        )
+
+        expect(project.startup_window.shellsplit).to eq(["s:3"])
+      end
+    end
+
     # Projects use digits as an index, which tmux tries before a name
     ["1", 1].each do |index|
       it "leaves #{index.inspect} to tmux, even if a window has that name" do
