@@ -1,6 +1,6 @@
-# <%= path %>
+# <%= Tmuxinator::Util.yaml_comment(path) %>
 
-name: <%= name %>
+name: <%= Tmuxinator::Util.yaml_value(name) %>
 root: ~/
 
 # Optional tmux socket
