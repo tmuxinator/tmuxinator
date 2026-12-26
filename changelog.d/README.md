@@ -17,7 +17,9 @@ change, using ASCII letters, digits, `-` or `_`. The category is one of:
 | `misc`         | Misc                      |
 | `tmux`         | tmux                      |
 
-Write the entry as it should appear in the changelog:
+One file can hold several entries of the same category, so a pull request needs
+only one file per category. Write each entry as it should appear in the
+changelog:
 
 ```
 - Keep window names containing spaces when creating a project from a session,
