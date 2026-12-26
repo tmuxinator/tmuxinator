@@ -36,6 +36,16 @@ module Tmuxinator
     `on_project_exit`) and will be removed in a future release.
     M
 
+    # What tells a pane and its session from those of any other tmux server:
+    # the session's ID and when it was created, the server's pid (tmux 2.1+)
+    # and the pid of the pane's process
+    PANE_IDENTITY =
+      "\#{session_id} \#{session_created} \#{pid} \#{pane_pid}"
+
+    APPEND_REFUSED =
+      "Cannot append: the tmux commands of this project do not reach the " \
+      "current session. Nothing was added to any session."
+
     # Window names that a tmux target reads as something else: "." starts a
     # pane, "=", "@", "+" and "-" change what follows, and some words mean a
     # window by its place. tmux may also store "#" or "\\" in another form.
@@ -129,21 +139,10 @@ module Tmuxinator
         raise "Cannot force_attach and force_detach at the same time"
       end
 
-      validate_append if append?
-    end
-
-    # --append adds to the current session. The project's commands must reach
-    # its server: on another one they would change some other session.
-    def validate_append
-      if ENV.key?("TMUX") && !current_server?
-        raise "Cannot append: the current session is not on the tmux server " \
-              "that this project uses"
-      end
-
       # A session with an ID exists. Without one, look for it by name.
-      return if append_by_id? || tmux_has_session?(name)
-
-      raise "Cannot append to a session that does not exist"
+      if append? && !(append_by_id? || tmux_has_session?(name))
+        raise "Cannot append to a session that does not exist"
+      end
     end
 
     def render
@@ -340,13 +339,8 @@ module Tmuxinator
     end
 
     def last_window_index
-      # A session targeted by its ID is on the project's server, and may not be
-      # the current one
-      command = "tmux list-windows"
-      if append_by_id?
-        command = "#{tmux} list-windows -t #{current_session_id.shellescape}"
-      end
-      `#{command} -F '#I'`.split.last.to_i
+      target = " -t #{current_session_id.shellescape}" if append_by_id?
+      `tmux list-windows#{target} -F '#I'`.split.last.to_i
     end
 
     def base_index
@@ -475,7 +469,10 @@ module Tmuxinator
     end
 
     def show_tmux_options
-      "#{tmux} start-server\\; " \
+      # --append uses the options of the current session's server, and leaves
+      # the project's server alone until the script has checked it
+      command = append_by_id? ? "tmux" : tmux
+      "#{command} start-server\\; " \
         "show-option -g base-index\\; " \
         "show-window-option -g pane-base-index\\;"
     end
@@ -485,6 +482,17 @@ module Tmuxinator
 
       window = windows.first.tmux_window_name_option
       "#{tmux} new-session -d -s #{tmux_new_session_name} #{window}"
+    end
+
+    # A script line that stops --append unless the project's tmux command
+    # reaches the current session, by looking there for the pane that was the
+    # current one. The script asks, as the project root, the hooks and "pre"
+    # can all change which server that command talks to.
+    def tmux_append_check
+      target = "#{current_session_id}:".shellescape
+      query = "#{tmux} list-panes -s -t #{target} -F '#{PANE_IDENTITY}'"
+      "#{query} 2>/dev/null | grep -qxF #{current_pane.shellescape} || " \
+        "{ echo #{APPEND_REFUSED.shellescape} >&2; exit 1; }"
     end
 
     def tmux_kill_session_command
@@ -558,26 +566,21 @@ module Tmuxinator
     # Whether to target the current session by its ID, which finds it whatever
     # its name. tmux before 1.8 has no IDs, so the name has to do there.
     def append_by_id?
-      append? && !current_session_id.nil?
+      append? && !current_pane.nil?
     end
 
-    # The current session's ID; nil outside tmux
+    # The identity of the current pane; nil outside tmux and before 1.8
+    def current_pane
+      return @current_pane if defined?(@current_pane)
+
+      if ENV.key?("TMUX")
+        identity = `tmux display-message -p "#{PANE_IDENTITY}"`.chomp
+      end
+      @current_pane = (identity if identity.to_s.start_with?("$"))
+    end
+
     def current_session_id
-      return @current_session_id if defined?(@current_session_id)
-
-      id = `tmux display-message -p "\#{session_id}"`.chomp if ENV.key?("TMUX")
-      @current_session_id = (id unless id.to_s.empty?)
-    end
-
-    # Whether the project's commands go to the server of the current session.
-    # Its socket, tmux_options or tmux_command may name another one. tmux
-    # before 2.1 has no "pid" to tell them apart, so it answers no for those.
-    def current_server?
-      return true if tmux == "tmux"
-
-      query = "display-message -p \"\#{pid}\""
-      current = `tmux #{query}`.chomp
-      !current.empty? && current == `#{tmux} #{query} 2> /dev/null`.chomp
+      current_pane.split.first
     end
 
     # Asking tmux runs two commands, and every exact target needs the answer
