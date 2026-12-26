@@ -52,6 +52,7 @@ describe Tmuxinator::Project do
       end
 
       it "validates append outside a current session" do
+        stub_const("ENV", ENV.to_h.except("TMUX"))
         Tmuxinator::Project.any_instance.stub(tmux_has_session?: false)
         expect { project_with_append }.to(
           raise_error(
