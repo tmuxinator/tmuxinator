@@ -81,6 +81,12 @@ describe "Bash completion" do
     "\\~" => "~root",
     "w" => "wow!",
     "'w" => "wow!",
+    "m\\y" => "my project",
+    "\\m\\y\\ " => "my project",
+    "\"back\\" => "back\\slash",
+    "\"back\\s" => "back\\slash",
+    "\"back\\\\" => "back\\slash",
+    "back\\\\" => "back\\slash",
   }.each do |typed, name|
     it "completes #{typed} to #{name}" do
       expect(complete("start", typed)).to eq([name])
@@ -91,6 +97,37 @@ describe "Bash completion" do
   ["'it'\\''", "my' '", "'my'\\ ", "\"my\"", "$'my"].each do |typed|
     it "offers nothing for #{typed}, which mixes quotes" do
       expect(complete("start", typed)).to eq([])
+    end
+  end
+
+  # Bash reads back\s as backs, and 'back\s' as written
+  context "with names that differ by a backslash" do
+    let(:projects) { ["backslash", "back\\slash"] }
+
+    {
+      "back\\s" => ["backslash"],
+      "back\\\\" => ["back\\slash"],
+      "'back\\" => ["back\\slash"],
+      "\"back\\s" => ["back\\slash"],
+      "back\\" => [],
+    }.each do |typed, names|
+      it "offers #{names} for #{typed}" do
+        expect(complete("start", typed)).to eq(names)
+      end
+    end
+  end
+
+  # readline would take the quote that starts '\''80s for the open one
+  context "with a name that starts with a single quote" do
+    let(:projects) { ["'80s"] }
+
+    it "offers nothing within single quotes" do
+      expect(complete("start", "'")).to eq([])
+    end
+
+    it "completes it otherwise" do
+      expect(complete("start", "")).to eq(["'80s"])
+      expect(complete("start", "\"")).to eq(["'80s"])
     end
   end
 

@@ -24,8 +24,9 @@ _tmuxinator() {
 # compgen would expand them. printf %q is not used: it may rewrite a whole name
 # as $'...', which readline cannot extend as more of it is typed.
 _tmuxinator_reply() {
-    local name quoted quote="" typed="$word" bare="${word//\\?/}" char i
-    local special=$' \t!"$&\'()*;<>?[\\]`{|}'
+    local name quoted quote="" typed="$word" bare="${word//\\?/}" prefix="" char i
+    # a bracket expression of what the shell reads anywhere in an unquoted word
+    local special=$'[][ \t!"$&\'()*;<>?\\`{|}]'
     case $word in
         \'*) quote=\' typed=${word:1} bare=$typed ;;
         \"*) quote=\" typed=${word:1} bare="${typed//\\?/}" ;;
@@ -35,19 +36,40 @@ _tmuxinator_reply() {
         :*[\"\']* | \':*\'* | \":*\"*) return 0 ;;
     esac
 
+    # what the shell reads in the typed text, found without evaluating it
+    case $quote in
+        # read fails for a word that ends in a lone backslash
+        "") IFS= read prefix <<< "$typed" || return 0 ;;
+        \') prefix=$typed ;;
+        \")
+            while [[ $typed ]]; do
+                if [[ $typed == \\[\$\`\"\\]* ]]; then typed=${typed:1}; fi
+                prefix+=${typed:0:1} typed=${typed:1}
+            done
+            ;;
+    esac
+
     while IFS= read -r name; do
+        if [[ ! $name || $name != "$prefix"* ]]; then continue; fi
         case $quote in
             "")
-                quoted=""
-                for (( i = 0; i < ${#name}; i++ )); do
-                    char=${name:i:1}
-                    if [[ $special == *"$char"* || $i$char == 0[~#] ]]; then
-                        quoted+=\\
-                    fi
-                    quoted+=$char
-                done
+                quoted=$name
+                # one match for the whole name spares most names the loop
+                if [[ $name =~ $special ]]; then
+                    quoted=""
+                    for (( i = 0; i < ${#name}; i++ )); do
+                        char=${name:i:1}
+                        if [[ $char =~ $special ]]; then quoted+=\\; fi
+                        quoted+=$char
+                    done
+                fi
+                if [[ $name == [~#]* ]]; then quoted=\\$quoted; fi
                 ;;
-            \') quoted=${name//\'/\'\\\'\'} ;;
+            \')
+                # readline would take a leading quote for the open one
+                if [[ $name == \'* ]]; then continue; fi
+                quoted=${name//\'/\'\\\'\'}
+                ;;
             \")
                 # history expansion applies to "!" within double quotes
                 if [[ $name == *!* ]]; then continue; fi
@@ -61,9 +83,7 @@ _tmuxinator_reply() {
         if [[ $quote && $name == *"$quote" ]]; then
             quoted+=$quote
         fi
-        if [[ $name && ( $name == "$typed"* || $quoted == "$typed"* ) ]]; then
-            COMPREPLY+=( "$quoted" )
-        fi
+        COMPREPLY+=( "$quoted" )
     done <<< "$1"
 }
 
