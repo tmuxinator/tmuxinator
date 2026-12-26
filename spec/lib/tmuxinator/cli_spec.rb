@@ -439,6 +439,13 @@ describe Tmuxinator::Cli do
         expect(err).to eq ""
         expect(out).to eq ""
       end
+
+      it "passes positional arguments and settings to the local project" do
+        ARGV.push("demo", "env=dev")
+        expect(Tmuxinator::Config).to receive(:validate).
+          with(hash_including(name: nil, args: ["demo", "env=dev"]))
+        expect { capture_io { cli.start } }.not_to raise_error
+      end
     end
 
     context "when the command used is 'local'" do

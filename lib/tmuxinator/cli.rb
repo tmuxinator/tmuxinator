@@ -442,17 +442,17 @@ module Tmuxinator
       Project.stop_all
     end
 
-    desc "local", COMMANDS[:local]
+    desc "local [ARGS]", COMMANDS[:local]
     map "." => :local
     method_option "suppress-tmux-version-warning",
                   desc: "Don't show a warning for unsupported tmux versions"
 
-    def local
+    def local(*args)
       show_version_warning if version_warning?(
         options["suppress-tmux-version-warning"]
       )
 
-      render_project(create_project(attach: options[:attach]))
+      render_project(create_project(attach: options[:attach], args: args))
     end
 
     desc "debug [PROJECT] [ARGS]", COMMANDS[:debug]
