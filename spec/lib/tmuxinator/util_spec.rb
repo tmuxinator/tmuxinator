@@ -42,6 +42,14 @@ describe Tmuxinator::Util do
           expect(util.current_session_name).to eq("flash")
         end
       end
+
+      it "keeps the spaces at either end of the name" do
+        with_env("TMUX", "/tmp/tmux-1000/default,1,0") do
+          allow(util).to receive(:`).and_return(" flash \n")
+
+          expect(util.current_session_name).to eq(" flash ")
+        end
+      end
     end
   end
 end

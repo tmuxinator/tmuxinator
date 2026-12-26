@@ -1349,6 +1349,14 @@ describe Tmuxinator::Cli do
       it "is a valid option" do
         expect { capture_io { cli.start } }.to_not raise_error
       end
+
+      it "counts sessions that tmux stores under another name" do
+        ARGV.replace(["list", "--active"])
+        expect(Tmuxinator::Config).to receive(:configs).
+          with(active: true, stored_names: true).and_return([])
+
+        capture_io { cli.start }
+      end
     end
 
     context "no arguments are given" do

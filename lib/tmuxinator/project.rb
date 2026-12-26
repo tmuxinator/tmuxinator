@@ -122,7 +122,7 @@ module Tmuxinator
         raise "Cannot force_attach and force_detach at the same time"
       end
 
-      if append? && !tmux_has_session?(name)
+      if append? && !(tmux_has_session?(name) && append_target?)
         raise "Cannot append to a session that does not exist"
       end
     end
@@ -171,10 +171,15 @@ module Tmuxinator
         end
       return if blank?(name)
 
-      name = name.to_s.tr(".:", "__")
-      # tmux reads a target starting with "$" as a session ID
-      name = name.sub(/\A\$/, "_") unless append?
+      name = name.to_s
+      # In append mode the name is that of an existing session
+      name = append? ? name.tr(".:", "__") : SessionName.rewrite(name)
       name.shellescape
+    end
+
+    # Read once, as append mode needs it for the name and every target
+    def current_session_name
+      @current_session_name ||= super
     end
 
     # The session name as `tmux ls` and `display-message` show it
@@ -184,19 +189,37 @@ module Tmuxinator
 
     # The session part of a target such as "session:1", escaped for the shell
     def tmux_session_target
-      exact_target? ? "=#{stored_session_name}".shellescape : name
+      return current_session_id.shellescape if append_by_id?
+
+      exact_target? ? "=#{target_session_name}".shellescape : name
     end
 
     # The session as a whole target, escaped for the shell
     def tmux_session_argument
+      return current_session_id.shellescape if append_by_id?
       return tmux_session_name unless exact_target?
 
-      "=#{stored_session_name}:".shellescape
+      "=#{target_session_name}:".shellescape
     end
 
     # The session name as an argument to tmux
     def tmux_session_name
       TmuxArgument.escape_shellescaped(name) if name?
+    end
+
+    # The name for "new-session -s", which tmux 2.7 and later read as a format
+    def tmux_new_session_name
+      session = name.shellsplit.join
+      return tmux_session_name unless session.include?("#") &&
+                                      tmux_version >= 2.7
+
+      # "##" means "#", but 3.2 and later keep a run before "[" as written
+      escaped = session.gsub(/#+\[?/) do |run|
+        next run if run.end_with?("[") && tmux_version >= 3.2
+
+        run.gsub("#", "##")
+      end
+      TmuxArgument.escape(escaped).shellescape
     end
 
     # The project root as an argument to tmux
@@ -296,7 +319,13 @@ module Tmuxinator
     end
 
     def last_window_index
-      `tmux list-windows -F '#I'`.split.last.to_i
+      # A session targeted by its ID is on the project's server, and may not be
+      # the current one
+      command = "tmux list-windows"
+      if append_by_id?
+        command = "#{tmux} list-windows -t #{current_session_id.shellescape}"
+      end
+      `#{command} -F '#I'`.split.last.to_i
     end
 
     def base_index
@@ -434,7 +463,7 @@ module Tmuxinator
       return if append?
 
       window = windows.first.tmux_window_name_option
-      "#{tmux} new-session -d -s #{tmux_session_name} #{window}"
+      "#{tmux} new-session -d -s #{tmux_new_session_name} #{window}"
     end
 
     def tmux_kill_session_command
@@ -481,16 +510,16 @@ module Tmuxinator
 
     private
 
-    # tmux reads a final "\;" in a new session's name as ";", and 3.2 and later
-    # double the backslashes that are left. In append mode the name comes from
-    # tmux, so it is already in that form.
-    def stored_form(session)
+    # In append mode the name comes from tmux, so it is already as tmux has it
+    def stored_form(session, listed: true)
       return session if append?
 
-      session = tmux_reading(session)
-      return session unless session.include?("\\") && tmux_version >= 3.2
+      SessionName.stored(session, listed: listed) { tmux_version }
+    end
 
-      session.gsub("\\") { "\\\\" }
+    # The session name as a target has to give it
+    def target_session_name
+      stored_form(name.shellsplit.join, listed: false)
     end
 
     # Whether tmux would read the name as something other than a session name,
@@ -501,8 +530,36 @@ module Tmuxinator
       session = name.shellsplit.join
       special = session.start_with?("=", "@", "%") ||
                 ["~", "{marked}", "{mouse}"].include?(session) ||
-                session.include?("\\")
+                session.include?("\\") || stored_form(session).include?("\\")
       special && tmux_version >= 2.1
+    end
+
+    # tmux reads the current session's name as an ID if it starts with "$", and
+    # 3.4 does not find a listed name with "\\$" in it when told to match it
+    # exactly, so target such a session by its own ID
+    def append_by_id?
+      return false unless append?
+      return @append_by_id if defined?(@append_by_id)
+
+      @append_by_id = current_session_name.match?(/\A\$|\\\$/)
+    end
+
+    # The ID, on the server that the project's commands go to, of the session
+    # with the current session's name; nil unless there is just one
+    def current_session_id
+      return @current_session_id if defined?(@current_session_id)
+
+      format = "\#{session_id} \#{session_name}"
+      ids = `#{tmux} list-sessions -F "#{format}" 2> /dev/null`.each_line.
+            map { |line| line.chomp.partition(" ") }.
+            select { |_, _, session| session == current_session_name }.
+            map(&:first)
+      @current_session_id = (ids.first if ids.one?)
+    end
+
+    # Whether a session that has to be targeted by its ID has one
+    def append_target?
+      !append_by_id? || !current_session_id.nil?
     end
 
     # Asking tmux runs two commands, and every exact target needs the answer
@@ -609,10 +666,9 @@ module Tmuxinator
       value.to_s
     end
 
-    # The name tmux stores for a configured value, where a final "\;" stands
-    # for ";".
+    # The name tmux stores for a configured value
     def tmux_reading(value)
-      value.sub(/\\;\z/) { ";" }
+      SessionName.tmux_reading(value)
     end
 
     def window_definitions

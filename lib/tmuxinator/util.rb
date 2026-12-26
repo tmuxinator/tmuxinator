@@ -16,7 +16,8 @@ module Tmuxinator
     def current_session_name
       return "" unless ENV.key?("TMUX")
 
-      `tmux display-message -p "#S"`.strip
+      # Spaces at either end are part of the name
+      `tmux display-message -p "#S"`.chomp
     end
   end
 end

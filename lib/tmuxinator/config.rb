@@ -136,14 +136,16 @@ module Tmuxinator
       # Sorted list of all project file basenames, including duplicates.
       #
       # @param active filter configs by active project sessions
+      # @param stored_names also count a config as active if a session has the
+      #   name that tmux stores for it, such as "a_b" for "a.b"
       # @return [Array<String>] list of project names
-      def configs(active: nil)
+      def configs(active: nil, stored_names: false)
         configs = config_file_basenames
 
         if active == true
-          configs &= active_sessions
+          configs &= running_names(configs, stored_names)
         elsif active == false
-          configs -= active_sessions
+          configs -= running_names(configs, stored_names)
         end
 
         configs
@@ -227,6 +229,33 @@ module Tmuxinator
       alias :project_in_local :local_project
 
       private
+
+      # The names of the running sessions and, with stored_names, of the
+      # configs that they are stored forms of
+      def running_names(configs, stored_names)
+        sessions = active_sessions
+        return sessions unless stored_names
+
+        sessions + stored_configs(configs - sessions, sessions - configs)
+      end
+
+      # The configs that tmux would store under the name of one of the sessions.
+      # A session that two configs would be stored as is left to neither, as
+      # only their files could tell them apart. Those are not read, so a project
+      # whose "name" differs from its file name is not found.
+      def stored_configs(configs, sessions)
+        return [] if sessions.empty?
+
+        tmux_version = nil
+        # A file name that is not valid text cannot be rewritten
+        stored = configs.uniq.select(&:valid_encoding?).group_by do |config|
+          SessionName.stored(SessionName.rewrite(config)) do
+            tmux_version ||= version
+          end
+        end
+
+        stored.values_at(*sessions).compact.select(&:one?).flatten
+      end
 
       def asset_path(asset)
         "#{File.dirname(__FILE__)}/assets/#{asset}"
