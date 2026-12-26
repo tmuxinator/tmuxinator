@@ -36,6 +36,13 @@ module Tmuxinator
     `on_project_exit`) and will be removed in a future release.
     M
 
+    # Window names that a tmux target reads as something else: "." starts a
+    # pane, "=", "@", "+" and "-" change what follows, and some words mean a
+    # window by its place. tmux may also store "#" or "\\" in another form.
+    MISREAD_WINDOW_NAME =
+      /[.#\\]|\A[=@+-]|\A(?:[!^$]|\{(?:start|last|end|next|previous)\})\z/.
+      freeze
+
     attr_reader :yaml, :force_attach, :force_detach, :custom_name,
                 :no_pre_window
 
@@ -592,7 +599,21 @@ module Tmuxinator
     def startup_window_selector
       window = selector_word(yaml["startup_window"] || base_index,
                              configured_window_names)
+      window = startup_window_index(window) || window
       "#{tmux_session_target.shellsplit.join}:#{window}"
+    end
+
+    # The index of the configured window called +window+, if tmux would not find
+    # it by that name. Digits are left to tmux, which reads them as an index
+    # first.
+    def startup_window_index(window)
+      name = tmux_reading(window)
+      return unless name.match?(MISREAD_WINDOW_NAME)
+
+      position = configured_window_names.index do |other|
+        tmux_reading(other) == name
+      end
+      base_index + position if position
     end
 
     # A value naming a configured window or pane means that name. Otherwise,
