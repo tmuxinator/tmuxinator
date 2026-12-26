@@ -236,7 +236,9 @@ module Tmuxinator
         sessions = active_sessions
         return sessions unless stored_names
 
-        sessions + stored_configs(configs - sessions, sessions - configs)
+        # A session that a config is named as is that config's alone. Every
+        # config, with its own session or not, may make another one ambiguous.
+        sessions + stored_configs(configs, sessions - configs)
       end
 
       # The configs that tmux would store under the name of one of the sessions.

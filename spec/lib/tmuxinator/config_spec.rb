@@ -365,6 +365,8 @@ describe Tmuxinator::Config do
         [["a$b", "a\\$b"], ["a\\$b"], ["a\\$b"]],
       "neither of two projects stored alike" =>
         [["a.b", "a:b"], ["a_b"], []],
+      "neither of them when one also has its own" =>
+        [["a.b", "a:b"], ["a.b", "a_b"], ["a.b"]],
       "a project listed in two directories" =>
         [["a.b", "a.b"], ["a_b"], ["a.b"]],
     }.each do |case_name, (names, sessions, active)|

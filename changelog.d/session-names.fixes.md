@@ -7,5 +7,7 @@
   with "$", instead of to the session with that ID
 - Add windows to the current session with `--append` when its name starts or
   ends with a space, instead of to a session named without it
+- Stop the current session last with `stop-all` when its name starts or ends
+  with a space
 - Show projects such as "a.b", whose session tmux stores under another form of
   the name, as running in `list --active`
