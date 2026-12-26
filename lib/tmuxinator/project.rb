@@ -76,8 +76,14 @@ module Tmuxinator
 
       def stop_all
         active.
-          sort_by { |project| project.name == current_session_name ? 1 : 0 }.
+          sort_by { |project| current?(project) ? 1 : 0 }.
           each { |project| Kernel.system(project.kill) }
+      end
+
+      private
+
+      def current?(project)
+        project.stored_session_name == current_session_name
       end
     end
 
@@ -163,8 +169,29 @@ module Tmuxinator
         else
           custom_name || yaml["project_name"] || yaml["name"]
         end
+      return if blank?(name)
 
-      blank?(name) ? nil : name.to_s.tr(".:", "__").shellescape
+      name = name.to_s.tr(".:", "__")
+      # tmux reads a target starting with "$" as a session ID
+      name = name.sub(/\A\$/, "_") unless append?
+      name.shellescape
+    end
+
+    # The session name as `tmux ls` and `display-message` show it
+    def stored_session_name
+      stored_form(name.shellsplit.join) if name?
+    end
+
+    # The session part of a target such as "session:1", escaped for the shell
+    def tmux_session_target
+      exact_target? ? "=#{stored_session_name}".shellescape : name
+    end
+
+    # The session as a whole target, escaped for the shell
+    def tmux_session_argument
+      return tmux_session_name unless exact_target?
+
+      "=#{stored_session_name}:".shellescape
     end
 
     # The session name as an argument to tmux
@@ -236,7 +263,7 @@ module Tmuxinator
       # Escapes can result in: "ArgumentError: invalid multibyte character"
       # when attempting to match `name` against `sessions`.
       # Please see issue #564.
-      unescaped_name = name.shellsplit.join("")
+      unescaped_name = stored_form(name.shellsplit.join(""))
 
       !(sessions !~ /^#{Regexp.escape(unescaped_name)}:/) ||
         utf8_session?(unescaped_name)
@@ -411,7 +438,7 @@ module Tmuxinator
     end
 
     def tmux_kill_session_command
-      "#{tmux} kill-session -t #{tmux_session_name}"
+      "#{tmux} kill-session -t #{tmux_session_argument}"
     end
 
     def enable_pane_titles?
@@ -453,6 +480,27 @@ module Tmuxinator
     end
 
     private
+
+    # tmux 3.2 and later double the backslashes in a new session's name. In
+    # append mode the name comes from tmux, so it is already in that form.
+    def stored_form(session)
+      return session if append? || !session.include?("\\")
+      return session if Tmuxinator::Config.version < 3.2
+
+      session.gsub("\\") { "\\\\" }
+    end
+
+    # Whether tmux would read the name as something other than a session name,
+    # or not match it, unless told to match it exactly with "=" (tmux 2.1+)
+    def exact_target?
+      return false unless name?
+
+      session = name.shellsplit.join
+      special = session.start_with?("=", "@", "%") ||
+                ["~", "{marked}", "{mouse}"].include?(session) ||
+                session.include?("\\")
+      special && Tmuxinator::Config.version >= 2.1
+    end
 
     # When the locale is not UTF-8, `tmux ls` replaces non-ASCII characters
     # unless given -u. This is only a fallback, as wrappers set through
@@ -536,7 +584,7 @@ module Tmuxinator
     def startup_window_selector
       window = selector_word(yaml["startup_window"] || base_index,
                              configured_window_names)
-      "#{name.shellsplit.join}:#{window}"
+      "#{tmux_session_target.shellsplit.join}:#{window}"
     end
 
     # A value naming a configured window or pane means that name. Otherwise,

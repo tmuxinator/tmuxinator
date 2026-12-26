@@ -10,6 +10,13 @@
   pane commands, which tmux otherwise reads as the end of a command
 - Quote the startup window and pane selectors, so that `startup_window` can name
   a window containing spaces, `;` or other shell syntax
+- Keep `stop` and `stop-all` from killing another session, and make them work,
+  for names starting with `=`, `@` or `%`, and names such as `~`
+- Make a name starting with `$` work, by replacing the `$` with `_`
+- Make names containing a backslash work, so that a second start no longer
+  replaces their windows
+- Stop the current session last in `stop-all` when its name has spaces,
+  brackets or other characters that need escaping
 - Recognize a running session whose name contains characters such as `+`, `(` or
   `[`, so that starting its project again does not replace its windows
 ### Misc
