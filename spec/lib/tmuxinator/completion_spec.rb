@@ -2,6 +2,7 @@
 
 require "spec_helper"
 require "open3"
+require "tmpdir"
 
 describe "Bash completion" do
   let(:script) do
@@ -53,6 +54,25 @@ describe "Bash completion" do
 
   it "offers project names as written after a command" do
     expect(complete("start", "")).to eq(projects)
+  end
+
+  it "completes paths for the project config option" do
+    Dir.mktmpdir do |dir|
+      Dir.chdir(dir) do
+        Dir.mkdir("config")
+        File.write("config/my project.yml", "")
+
+        expect(complete("start", "-p", "./config/my")).
+          to eq(["./config/my project.yml"])
+        expect(complete("stop", "--project-config", "./config/my\\ p")).
+          to eq(["./config/my project.yml"])
+        expect(complete("debug", "--project-config", "=", "./config/my")).
+          to eq(["./config/my project.yml"])
+        expect(complete("s", "--project-config=./config/my")).
+          to eq(["./config/my project.yml"])
+        expect(complete("new", "-p", "./config/my")).to eq([])
+      end
+    end
   end
 
   # What has been typed of the word, and the name that it starts

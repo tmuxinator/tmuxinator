@@ -3,6 +3,21 @@ _tmuxinator() {
     local word
     word="${COMP_WORDS[COMP_CWORD]}"
 
+    case ${COMP_WORDS[1]-} in
+        start|s|stop|st|debug)
+            local previous=${COMP_WORDS[COMP_CWORD-1]-}
+            if [[ $word == --project-config=* ]]; then
+                word=${word#*=}
+                _tmuxinator_config_reply
+                return
+            elif [[ $previous == -p || $previous == --project-config ||
+                  ( $previous == = && ${COMP_WORDS[COMP_CWORD-2]-} == --project-config ) ]]; then
+                _tmuxinator_config_reply
+                return
+            fi
+            ;;
+    esac
+
     if [ "$COMP_CWORD" -eq 1 ]; then
         local commands="$(tmuxinator commands)"
         local projects="$(tmuxinator completions start)"
@@ -17,6 +32,21 @@ _tmuxinator() {
         completions=$(tmuxinator completions "${words[@]}")
         _tmuxinator_reply "$completions"
     fi
+}
+
+# Let Readline handle paths and directories when compopt is available.
+_tmuxinator_config_reply() {
+    if type -t compopt >/dev/null && compopt -o default 2>/dev/null; then
+        return 0
+    fi
+
+    # Bash 3 has no compopt. Use the same quoting as project-name completion.
+    local prefix
+    case $word in
+        [\'\"]*) prefix=${word:1} ;;
+        *) IFS= read prefix <<< "$word" || : ;;
+    esac
+    _tmuxinator_reply "$(compgen -f -- "$prefix" || :)"
 }
 
 # Adds the names in $1 that continue $word to COMPREPLY. readline inserts them
