@@ -82,6 +82,9 @@ describe Tmuxinator::Project do
   end
 
   describe "#render" do
+    # Rendering asks for the tmux version, and tmux need not be installed
+    before { allow(Tmuxinator::Config).to receive_messages(version: 3.8) }
+
     it "renders the tmux config" do
       expect(project.render).to_not be_empty
     end
@@ -874,6 +877,7 @@ describe Tmuxinator::Project do
     let(:commands) { [] }
 
     before do
+      allow(Tmuxinator::Config).to receive_messages(version: 3.8)
       stub_const("ENV", ENV.to_h.merge("TMUX" => "/tmp/tmux,1,0"))
       allow_any_instance_of(described_class).to receive(:`) do |_, command|
         commands << command

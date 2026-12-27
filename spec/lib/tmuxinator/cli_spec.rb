@@ -736,7 +736,8 @@ describe Tmuxinator::Cli do
     it "lists the running sessions at the confirmation prompt" do
       allow(Tmuxinator::Project).to receive(:active).
         and_return([["renamed", "api"], ["web", "web"]])
-      allow(cli).to receive(:yes?).and_return(false)
+      # cli.start creates its own instance, so stubbing cli is not enough
+      allow_any_instance_of(described_class).to receive(:yes?).and_return(false)
       expect(Tmuxinator::Project).not_to receive(:stop_all)
       ARGV.replace(["stop-all"])
 
@@ -1848,6 +1849,8 @@ describe Tmuxinator::Cli do
     end
 
     it "should generate a project file using the correct project file path" do
+      # Not from a default.yml of whoever runs the specs
+      allow(Tmuxinator::Config).to receive_messages(default?: false)
       file = StringIO.new
       allow(File).to receive(:open) { |&block| block.yield file }
       Dir.mktmpdir do |dir|
