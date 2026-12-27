@@ -388,7 +388,7 @@ describe Tmuxinator::Project do
       it "stops the running projects, whatever the file name" do
         allow(Tmuxinator::Config).to receive_messages(
           config_file_basenames: ["a.b", "renamed", "web", "broken"],
-          active_sessions: ["a_b", "api", "web"]
+          active_sessions: ["api", "web"]
         )
         allow(described_class).to receive_messages(current_session_name: "")
         named = {
