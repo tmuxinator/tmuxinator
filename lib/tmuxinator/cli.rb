@@ -373,22 +373,29 @@ module Tmuxinator
       end
     end
 
+    # The options of a new session, shared by the commands that build one
+    def self.session_options
+      method_option :attach, type: :boolean,
+                             aliases: "-a",
+                             desc: "Attach to tmux session after creation."
+      method_option :name, aliases: "-n",
+                           desc: "Give the session a different name"
+      method_option :append, type: :boolean,
+                             desc: "Appends the project windows and panes in " \
+                                   "the current session"
+      method_option "no-pre-window", type: :boolean, default: false,
+                                     desc: "Skip pre_window commands"
+    end
+    private_class_method :session_options
+
     desc "start [PROJECT] [ARGS]", COMMANDS[:start]
     map "s" => :start
-    method_option :attach, type: :boolean,
-                           aliases: "-a",
-                           desc: "Attach to tmux session after creation."
-    method_option :name, aliases: "-n",
-                         desc: "Give the session a different name"
+    session_options
     method_option "project-config", aliases: "-p",
                                     desc: "Path to project config file"
     method_option "suppress-tmux-version-warning",
+                  type: :boolean,
                   desc: "Don't show a warning for unsupported tmux versions"
-    method_option :append, type: :boolean,
-                           desc: "Appends the project windows and panes in " \
-                                 "the current session"
-    method_option "no-pre-window", type: :boolean, default: false,
-                                   desc: "Skip pre_window commands"
     method_option :help, type: :boolean,
                          aliases: "-h",
                          desc: "Display usage information"
@@ -413,6 +420,7 @@ module Tmuxinator
     method_option "project-config", aliases: "-p",
                                     desc: "Path to project config file"
     method_option "suppress-tmux-version-warning",
+                  type: :boolean,
                   desc: "Don't show a warning for unsupported tmux versions"
     method_option :help, type: :boolean,
                          aliases: "-h",
@@ -465,6 +473,7 @@ module Tmuxinator
 
     desc "local [ARGS]", COMMANDS[:local]
     map "." => :local
+    session_options
     method_option "suppress-tmux-version-warning",
                   type: :boolean,
                   desc: "Don't show a warning for unsupported tmux versions"
@@ -482,22 +491,13 @@ module Tmuxinator
         options["suppress-tmux-version-warning"]
       )
 
-      render_project(create_project(attach: options[:attach], args: args))
+      render_project(create_project(start_params(nil, *args)))
     end
 
     desc "debug [PROJECT] [ARGS]", COMMANDS[:debug]
-    method_option :attach, type: :boolean,
-                           aliases: "-a",
-                           desc: "Attach to tmux session after creation."
-    method_option :name, aliases: "-n",
-                         desc: "Give the session a different name"
+    session_options
     method_option "project-config", aliases: "-p",
                                     desc: "Path to project config file"
-    method_option :append, type: :boolean,
-                           desc: "Appends the project windows and panes in " \
-                                 "the current session"
-    method_option "no-pre-window", type: :boolean, default: false,
-                                   desc: "Skip pre_window commands"
     method_option :help, type: :boolean,
                          aliases: "-h",
                          desc: "Display usage information"

@@ -420,7 +420,9 @@ root: ~/<%= @settings["workspace"] %>
 
 For a local project, omit the project name and use `tmuxinator local`.
 For example, `tmuxinator local foo env=dev` sets `@args[0]` to `"foo"` and
-`@settings["env"]` to `"dev"` in `./.tmuxinator.yml`.
+`@settings["env"]` to `"dev"` in `./.tmuxinator.yml`. `local` also takes the
+`--attach`, `--no-attach`, `--name`, `--append` and `--no-pre-window` options of
+`start`.
 
 ## Project files are code
 

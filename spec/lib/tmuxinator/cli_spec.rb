@@ -436,6 +436,68 @@ describe Tmuxinator::Cli do
       end
     end
 
+    [["local"], ["."]].each do |command|
+      describe "options of '#{command.first}'" do
+        before do
+          File.write(local_file, <<~YAML)
+            name: localp<%= @settings["env"] %><%= @args.join %>
+            pre_window: echo before
+            windows:
+              - one: vim
+          YAML
+        end
+
+        def script(*argv)
+          run(*argv)
+          scripts.last
+        end
+
+        it "attaches unless told not to" do
+          expect(script(*command)).to include("attach-session")
+        end
+
+        it "honors --no-attach" do
+          expect(script(*command, "--no-attach")).
+            not_to include("attach-session")
+        end
+
+        it "honors --name, with arguments and settings" do
+          result = script(*command, "a", "--name", "custom", "env=1")
+          expect(session(result, :start)).to eq "custom"
+        end
+
+        it "passes arguments and settings between options" do
+          result = script(*command, "--no-attach", "a", "env=1", "-a")
+          expect(session(result, :start)).to eq "localp1a"
+        end
+
+        it "honors --no-pre-window" do
+          expect(script(*command)).to include("echo\\ before")
+          expect(script(*command, "--no-pre-window")).
+            not_to include("echo\\ before")
+        end
+
+        it "honors --append" do
+          session_running(true)
+          allow_any_instance_of(Tmuxinator::Project).
+            to receive_messages(current_session_name: "current",
+                                current_session_id: nil,
+                                last_window_index: 0)
+          result = script(*command, "--append")
+          expect(result).to include("send-keys")
+          expect(result).not_to include("new-session")
+        end
+      end
+    end
+
+    %w[start stop].each do |command|
+      it "keeps the name after the warning option of '#{command}'" do
+        session_running(command == "stop")
+        run(command, "--suppress-tmux-version-warning", "other")
+        expect(session(scripts.fetch(0), command.to_sym)).to eq "otherp"
+      end
+    end
+
     it "does not take an option that stop lacks for a setting" do
       expect(error("stop", "--name=otherp")).
         to eq "Project --name=otherp doesn't exist.\n"
