@@ -21,6 +21,10 @@ end
 require "tmuxinator"
 require "factory_bot"
 
+# Where whoever runs the specs keeps their projects must not change a result
+ENV.delete("TMUXINATOR_CONFIG")
+ENV.delete("XDG_CONFIG_HOME")
+
 FactoryBot.find_definitions
 
 # Custom Matchers
