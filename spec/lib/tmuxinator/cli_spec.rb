@@ -139,8 +139,9 @@ describe Tmuxinator::Cli do
               receive(:exist?).with(name: arg1) { false }
           end
 
-          it "should call ::start" do
-            expect(cli).to receive(:start).with(args)
+          it "should call ::start, adding :start with a local project" do
+            expected = local ? [:start, *args] : args
+            expect(cli).to receive(:start).with(expected)
             subject
           end
         end
@@ -160,6 +161,8 @@ describe Tmuxinator::Cli do
       end
 
       context "when one or more args are supplied" do
+        let(:local) { true }
+
         it_should_behave_like :bootstrap_with_arguments
       end
     end
@@ -173,7 +176,172 @@ describe Tmuxinator::Cli do
       end
 
       context "when one or more args are supplied" do
+        let(:local) { false }
+
         it_should_behave_like :bootstrap_with_arguments
+      end
+    end
+  end
+
+  describe "arguments in a directory with a local project file" do
+    let(:tmpdir) { Dir.mktmpdir }
+    let(:configs) { File.join(tmpdir, "configs") }
+    let(:local_file) { File.join(tmpdir, ".tmuxinator.yml") }
+    let(:scripts) { [] }
+
+    around do |example|
+      Dir.chdir(tmpdir) { example.run }
+    ensure
+      FileUtils.remove_entry(tmpdir)
+    end
+
+    before do
+      FileUtils.mkdir(configs)
+      File.write(local_file, <<~YAML)
+        name: localp<%= @settings["env"] %>
+        windows:
+          - one:
+      YAML
+      File.write(File.join(configs, "other.yml"), <<~YAML)
+        name: otherp
+        windows:
+          - one:
+      YAML
+
+      allow(Tmuxinator::Config).to receive_messages(environment: configs,
+                                                    xdg: "#{tmpdir}/xdg",
+                                                    home: "#{tmpdir}/home",
+                                                    version: 3.5)
+      allow(Tmuxinator::TmuxVersion).to receive_messages(supported?: true)
+      allow(Kernel).to receive(:exec) { |script| scripts << script }
+      session_running(false)
+    end
+
+    # Keeps the scripts from depending on the sessions of a real tmux server
+    def session_running(running)
+      allow_any_instance_of(Tmuxinator::Project).
+        to receive_messages(tmux_has_session?: running)
+    end
+
+    def run(*argv)
+      capture_io { cli.bootstrap(argv) }
+    end
+
+    # The error that the command exits with, having run nothing
+    def error(*argv)
+      expect(Kernel).not_to receive(:exec)
+      out, = capture_io do
+        expect { cli.bootstrap(argv) }.to raise_error(SystemExit)
+      end
+      out
+    end
+
+    # The session that the generated script creates or kills
+    def session(script, action)
+      pattern = {
+        start: /new-session -d -s (\S+)/,
+        stop: /kill-session -t (\S+)/,
+      }.fetch(action)
+      script[pattern, 1]
+    end
+
+    def acted_on(action, *argv)
+      session_running(action == :stop)
+      out, = run(*argv)
+      session(argv.first.start_with?("deb") ? out : scripts.fetch(0), action)
+    end
+
+    {
+      "start" => :start,
+      "s" => :start,
+      "star" => :start,
+      "debug" => :start,
+      "debu" => :start,
+      "stop" => :stop,
+      "st" => :stop,
+    }.each do |command, action|
+      describe "'#{command}'" do
+        it "acts on the named project" do
+          expect(acted_on(action, command, "other")).to eq "otherp"
+        end
+
+        it "acts on the local project without a name" do
+          expect(acted_on(action, command)).to eq "localp"
+        end
+
+        it "does nothing for a project that does not exist" do
+          expect(error(command, "nosuch")).
+            to eq "Project nosuch doesn't exist.\n"
+        end
+      end
+    end
+
+    [[], ["local"], ["."], ["-n", "custom"]].each do |argv|
+      it "starts the local project for #{argv}" do
+        run(*argv)
+        expect(session(scripts.fetch(0), :start)).
+          to eq(argv.include?("-n") ? "custom" : "localp")
+      end
+    end
+
+    it "starts a project named without a command" do
+      expect(acted_on(:start, "other")).to eq "otherp"
+    end
+
+    it "does not start anything for an unknown name without a command" do
+      expect(error("nosuch")).to eq "Project nosuch doesn't exist.\n"
+    end
+
+    it "starts the project config file given with -p" do
+      File.write("file.yml", File.read("#{configs}/other.yml"))
+      run("-p", "file.yml")
+      expect(session(scripts.fetch(0), :start)).to eq "otherp"
+    end
+
+    [["env=1"], ["start", "env=1"], ["s", "env=1"]].each do |argv|
+      it "passes a setting to the local project for #{argv}" do
+        run(*argv)
+        expect(session(scripts.fetch(0), :start)).to eq "localp1"
+      end
+    end
+
+    it "passes a setting to the local project for 'debug'" do
+      expect(acted_on(:start, "debug", "env=1")).to eq "localp1"
+    end
+
+    ["stop", "st"].each do |command|
+      it "stops the local project for '#{command} env=1'" do
+        expect(acted_on(:stop, command, "env=1")).to eq "localp"
+      end
+    end
+
+    it "does not take an option that stop lacks for a setting" do
+      expect(error("stop", "--name=otherp")).
+        to eq "Project --name=otherp doesn't exist.\n"
+    end
+
+    it "does nothing for an ambiguous shortened command" do
+      expect(Kernel).not_to receive(:exec)
+      expect { run("sto", "other") }.to raise_error(SystemExit)
+    end
+
+    it "lists projects for 'ls'" do
+      expect(Kernel).not_to receive(:exec)
+      expect(run("ls").first).to include("other")
+    end
+
+    ["d", "rm", "delete"].each do |command|
+      it "keeps the local file for '#{command} nosuch'" do
+        expect(run(command, "nosuch").first).to eq "nosuch does not exist!\n"
+        expect(File).to exist(local_file)
+      end
+    end
+
+    ["c", "cp", "copy"].each do |command|
+      it "does not copy the local file for '#{command} nosuch new'" do
+        expect(error(command, "nosuch", "new")).
+          to eq "Project nosuch doesn't exist!\n"
+        expect(File).not_to exist("#{configs}/new.yml")
       end
     end
   end

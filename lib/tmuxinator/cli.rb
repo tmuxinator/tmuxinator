@@ -339,10 +339,18 @@ module Tmuxinator
         Kernel.exec(project.kill)
       end
 
+      # A "key=value" setting for the local project, given in place of a name
+      def local_setting?(word)
+        # An option that the command does not have is not a setting
+        word.to_s.match?(/\A[^-].*=/) &&
+          !Tmuxinator::Config.local_project.nil? &&
+          !Tmuxinator::Config.exist?(name: word)
+      end
+
       def start_params(name = nil, *args)
         # project-config takes precedence over a named project in the case that
         # both are provided.
-        if options["project-config"]
+        if options["project-config"] || local_setting?(name)
           args.unshift name if name
           name = nil
         end
@@ -412,7 +420,7 @@ module Tmuxinator
 
       # project-config takes precedence over a named project in the case that
       # both are provided.
-      if options["project-config"]
+      if options["project-config"] || local_setting?(name)
         name = nil
       end
 
@@ -627,12 +635,28 @@ module Tmuxinator
       name = args[0] || nil
       if args.empty? && Tmuxinator::Config.local?
         Tmuxinator::Cli.new.local
-      elsif name && !Tmuxinator::Cli::RESERVED_COMMANDS.include?(name) &&
-            Tmuxinator::Config.exist?(name: name)
+      elsif name && implicit_start?(name)
         Tmuxinator::Cli.start([:start, *args])
       else
         Tmuxinator::Cli.start(args)
       end
     end
+
+    # Whether "start" is left out before the first argument: it names a project
+    # or, with a local project file, it is anything but a command
+    def self.implicit_start?(word)
+      return false if RESERVED_COMMANDS.include?(word)
+
+      Tmuxinator::Config.exist?(name: word) ||
+        (!Tmuxinator::Config.local_project.nil? && !thor_command?(word))
+    end
+
+    # Whether Thor reads the word as a command, an alias or a shortened form of
+    # one
+    def self.thor_command?(word)
+      all_commands.key?(word.tr("-", "_")) ||
+        find_command_possibilities(word).any?
+    end
+    private_class_method :implicit_start?, :thor_command?
   end
 end

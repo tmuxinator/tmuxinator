@@ -111,9 +111,10 @@ module Tmuxinator
         "#{directory}/#{name}.yml"
       end
 
-      # Pathname of the given project
+      # Pathname of the given project. The local project file has no name, so it
+      # is never returned here
       def project(name)
-        global_project(name) || local_project || default_project(name)
+        global_project(name) || default_project(name)
       end
 
       def template
