@@ -34,7 +34,7 @@ describe "the size of a new session" do
   end
 
   def new_session
-    project.render[/^ *(tmux new-session.*)$/, 1]
+    project.render[/^ *(tmux new-session.*?) \|\| .*$/, 1]
   end
 
   shared_examples "a session of the size" do |size|
