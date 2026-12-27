@@ -34,6 +34,14 @@ describe Tmuxinator::Cli do
     File.join(fixtures_dir, "sample_with_project_config.yml")
   end
 
+  around do |example|
+    editor = ENV["EDITOR"]
+    ENV["EDITOR"] = "vim"
+    example.run
+  ensure
+    ENV["EDITOR"] = editor
+  end
+
   before do
     ARGV.clear
     allow(Kernel).to receive(:system)
@@ -1056,6 +1064,64 @@ describe Tmuxinator::Cli do
 
         expect(File.read(path)).to match %r{#{extra}}
       end
+    end
+  end
+
+  describe "opening a project file with $EDITOR" do
+    let(:tmpdir) { Dir.mktmpdir }
+    let(:ran) { File.join(tmpdir, "ran") }
+    let(:source) { File.join(tmpdir, "mine.yml") }
+
+    around do |example|
+      Dir.chdir(tmpdir) { example.run }
+    ensure
+      FileUtils.remove_entry(tmpdir)
+    end
+
+    before do
+      allow(Tmuxinator::Config).to receive_messages(environment: tmpdir)
+      allow(Kernel).to receive(:system).and_call_original
+      allow(FileUtils).to receive(:copy_file).and_call_original
+      # A project file that leaves a trace if anything runs it
+      File.write(source, "#!/bin/sh\ntouch '#{ran}'\n")
+      File.chmod(0o755, source)
+    end
+
+    [nil, "", " \t"].each do |value|
+      [%w[edit mine], %w[open mine], %w[new mine], %w[copy mine other]].
+        each do |argv|
+          it "fails '#{argv.first}' when $EDITOR is #{value.inspect}" do
+            ENV["EDITOR"] = value
+            out, = capture_io do
+              expect { cli.bootstrap(argv.dup) }.
+                to raise_error(SystemExit) { |e| expect(e.status).to eq 1 }
+            end
+
+            expect(out).to start_with "$EDITOR is not set."
+            expect(out).to include("#{argv.last}.yml")
+            expect(File).not_to exist(ran)
+          end
+        end
+    end
+
+    it "keeps the file that 'new' creates" do
+      ENV["EDITOR"] = nil
+      capture_io do
+        expect { cli.bootstrap(%w[new fresh]) }.to raise_error(SystemExit)
+      end
+      expect(File).to exist(File.join(tmpdir, "fresh.yml"))
+    end
+
+    it "runs an editor given with arguments" do
+      editor = File.join(tmpdir, "editor")
+      File.write(editor, "#!/bin/sh\nprintf '%s\\n' \"$@\" > args\n")
+      File.chmod(0o755, editor)
+      ENV["EDITOR"] = "#{editor} --wait"
+
+      capture_io { cli.bootstrap(%w[edit mine]) }
+
+      expect(File.read("args")).to eq "--wait\n#{source}\n"
+      expect(File).not_to exist(ran)
     end
   end
 

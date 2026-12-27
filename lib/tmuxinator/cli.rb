@@ -149,6 +149,11 @@ module Tmuxinator
       # The shell gets the path as an argument, not as part of its command, so
       # that it reaches the editor unchanged whatever its characters and bytes
       def open_in_editor(path)
+        # Without an editor, the shell would run the project file itself
+        unless Tmuxinator::Doctor.editor?
+          exit! "$EDITOR is not set. Set it to your editor to open #{path}"
+        end
+
         Kernel.system("/bin/sh", "-c", '$EDITOR "$1"', "sh", path)
       end
 
