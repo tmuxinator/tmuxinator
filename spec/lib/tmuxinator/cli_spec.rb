@@ -196,13 +196,13 @@ describe Tmuxinator::Cli do
     end
 
     before do
-      FileUtils.mkdir(configs)
+      FileUtils.mkdir_p("#{tmpdir}/configs")
       File.write(local_file, <<~YAML)
         name: localp<%= @settings["env"] %>
         windows:
           - one:
       YAML
-      File.write(File.join(configs, "other.yml"), <<~YAML)
+      File.write("#{tmpdir}/configs/other.yml", <<~YAML)
         name: otherp
         windows:
           - one:
@@ -312,6 +312,99 @@ describe Tmuxinator::Cli do
     ["stop", "st"].each do |command|
       it "stops the local project for '#{command} env=1'" do
         expect(acted_on(:stop, command, "env=1")).to eq "localp"
+      end
+    end
+
+    [["."], [".", "env=1"], [".", "foo"], ["start", "."], ["s", "."]].
+      each do |argv|
+        it "starts the local project for #{argv}" do
+          run(*argv)
+          expect(session(scripts.fetch(0), :start)).
+            to eq(argv.include?("env=1") ? "localp1" : "localp")
+        end
+      end
+
+    it "passes an argument after '.' to the local project" do
+      File.write(local_file, "name: <%= @args.first %>\nwindows:\n  - one:\n")
+      run(".", "foo")
+      expect(session(scripts.fetch(0), :start)).to eq "foo"
+    end
+
+    it "stops and debugs the local project for '.'" do
+      expect(acted_on(:stop, "stop", ".")).to eq "localp"
+      expect(acted_on(:start, "debug", ".")).to eq "localp"
+    end
+
+    describe "the name that the local file gives itself" do
+      {
+        "'name'" => "name: localp",
+        "'project_name'" => "project_name: localp",
+        "an ERB 'name'" => "name: <%= 'local' + 'p' %>",
+      }.each do |description, line|
+        it "is read from #{description}" do
+          File.write(local_file, "#{line}\nwindows:\n  - one:\n")
+          expect(acted_on(:stop, "stop", "localp")).to eq "localp"
+        end
+      end
+
+      it "may be a number" do
+        File.write(local_file, "name: 222\nwindows:\n  - one:\n")
+        expect(acted_on(:start, "start", "222")).to eq "222"
+      end
+
+      [["localp"], ["start", "localp"], ["s", "localp"]].each do |argv|
+        it "starts the local project for #{argv}" do
+          run(*argv)
+          expect(session(scripts.fetch(0), :start)).to eq "localp"
+        end
+      end
+
+      it "means the local project for 'debug'" do
+        expect(acted_on(:start, "debug", "localp")).to eq "localp"
+      end
+
+      it "comes after a project of that name" do
+        File.write(local_file, "name: other\nwindows:\n  - one:\n")
+        expect(acted_on(:stop, "stop", "other")).to eq "otherp"
+      end
+
+      it "is read by evaluating the file once" do
+        File.write(local_file, "<% File.write('seen', 'x', mode: 'a') %>\n" \
+                               "name: localp\nwindows:\n  - one:\n")
+        run("start", "localp")
+        expect(File.read("seen")).to eq "x"
+      end
+
+      it "leaves the file unread for commands and other projects" do
+        File.write(local_file, "<% raise 'read' %>")
+        run("ls")
+        run("start", "other")
+        expect(session(scripts.fetch(0), :start)).to eq "otherp"
+      end
+
+      it "reports a file that cannot be read, and runs nothing" do
+        File.write(local_file, "name: [")
+        expect(error("stop", "localp")).to start_with "Failed to parse"
+      end
+    end
+
+    describe "without a directory for projects" do
+      let(:configs) { "" }
+
+      before { allow(FileUtils).to receive(:mkdir_p).and_raise(Errno::EACCES) }
+
+      [["."], ["s"], ["env=1"], ["-n", "custom"]].each do |argv|
+        it "creates none for #{argv}" do
+          FileUtils.rm_rf("#{tmpdir}/configs")
+          run(*argv)
+          expect(scripts.size).to eq 1
+        end
+      end
+
+      it "creates none for 'st'" do
+        session_running(true)
+        run("st")
+        expect(scripts.size).to eq 1
       end
     end
 

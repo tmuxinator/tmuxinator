@@ -643,12 +643,13 @@ module Tmuxinator
     end
 
     # Whether "start" is left out before the first argument: it names a project
-    # or, with a local project file, it is anything but a command
+    # or, with a local project file, it is "." or anything but a command
     def self.implicit_start?(word)
       return false if RESERVED_COMMANDS.include?(word)
+      return true if Tmuxinator::Config.exist?(name: word)
 
-      Tmuxinator::Config.exist?(name: word) ||
-        (!Tmuxinator::Config.local_project.nil? && !thor_command?(word))
+      !Tmuxinator::Config.local_project.nil? &&
+        (word == "." || !thor_command?(word))
     end
 
     # Whether Thor reads the word as a command, an alias or a shortened form of
