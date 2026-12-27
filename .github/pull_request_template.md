@@ -8,7 +8,7 @@ Describe what the problem is or why the change is needed
 
 ### Solution
 
-- [ ] CHANGELOG entry is added for code changes
+- [ ] A file in `changelog.d/` describes code changes
 
 Describe how you are solving the problem
 

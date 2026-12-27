@@ -275,6 +275,17 @@ describe Tmuxinator::Config do
         expect(described_class.default?).to be_falsey
       end
     end
+
+    context "when there is only a local project file" do
+      before do
+        allow(File).to receive(:exist?).with(local_yml_default) { true }
+        allow(File).to receive(:exist?).with(proj_default) { false }
+      end
+
+      it "returns false" do
+        expect(described_class.default?).to be_falsey
+      end
+    end
   end
 
   describe "#configs" do
@@ -308,6 +319,78 @@ describe Tmuxinator::Config do
 
       expect(described_class.configs(active: false)).
         to eq ["dup/local-dup", "local-dup", "xdg"]
+    end
+
+    context "when tmux stores a session under another name" do
+      let(:configs) { ["$a", "a$b", "a.b:c", "plain", "a\\b"] }
+
+      before do
+        allow(described_class).to receive_messages(
+          config_file_basenames: configs,
+          active_sessions: ["_a", "a\\\\$b", "a_b_c", "a\\\\b"],
+          version: 3.4
+        )
+      end
+
+      it "counts those projects as active when asked to" do
+        expect(described_class.configs(active: true, stored_names: true)).
+          to eq(configs - ["plain"])
+        expect(described_class.configs(active: false, stored_names: true)).
+          to eq(["plain"])
+      end
+
+      it "matches names as written otherwise, as stop-all needs" do
+        expect(described_class).not_to receive(:version)
+
+        expect(described_class.configs(active: true)).to eq([])
+        expect(described_class.configs(active: false)).to eq(configs)
+      end
+    end
+
+    it "passes over a file name that is not valid text" do
+      allow(described_class).to receive_messages(
+        config_file_basenames: ["a.b", "bad\xff.name"],
+        active_sessions: ["a_b"]
+      )
+
+      expect(described_class.configs(active: true, stored_names: true)).
+        to eq(["a.b"])
+    end
+
+    # Each session is left to at most one project
+    {
+      "a project named as the session" =>
+        [["a.b", "a_b"], ["a_b"], ["a_b"]],
+      "a project named as a session with \"$\" as stored" =>
+        [["a$b", "a\\$b"], ["a\\$b"], ["a\\$b"]],
+      "neither of two projects stored alike" =>
+        [["a.b", "a:b"], ["a_b"], []],
+      "neither of them when one also has its own" =>
+        [["a.b", "a:b"], ["a.b", "a_b"], ["a.b"]],
+      "a project listed in two directories" =>
+        [["a.b", "a.b"], ["a_b"], ["a.b"]],
+    }.each do |case_name, (names, sessions, active)|
+      it "gives a session to #{case_name}" do
+        allow(described_class).to receive_messages(
+          config_file_basenames: names,
+          active_sessions: sessions,
+          version: 3.3
+        )
+
+        expect(described_class.configs(active: true, stored_names: true)).
+          to eq(active)
+      end
+    end
+
+    it "does not ask for the tmux version for ordinary names" do
+      allow(described_class).to receive_messages(
+        config_file_basenames: ["a.b", "other"],
+        active_sessions: ["a_b"]
+      )
+      expect(described_class).not_to receive(:version)
+
+      expect(described_class.configs(active: true, stored_names: true)).
+        to eq(["a.b"])
     end
 
     it "lists only projects in $TMUXINATOR_CONFIG when set" do
@@ -406,9 +489,12 @@ describe Tmuxinator::Config do
     end
 
     context "with a local project, but no global project" do
-      it "gets the project as path to the yml file" do
-        expect(File).to receive(:exist?).with(default) { true }
-        expect(described_class.project("sample")).to eq "./.tmuxinator.yml"
+      it "does not return the local project for the name" do
+        allow(File).to receive(:exist?).and_call_original
+        allow(File).to receive(:exist?).with(default) { true }
+        expect(described_class.project("new-project")).
+          to eq "#{directory}/new-project.yml"
+        expect(described_class.exist?(name: "new-project")).to be false
       end
     end
 

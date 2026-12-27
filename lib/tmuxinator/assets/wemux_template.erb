@@ -7,12 +7,17 @@ if [ "$?" -eq 127 ]; then
   # Run pre command.
   <%= pre %>
 
+  <%- if append_by_id? -%>
+  # Append only to the current session.
+  <%= tmux_append_check %>
+
+  <%- end -%>
   # Create the session and the first window.
   TMUX= <%= tmux_new_session_command %>
 
   # Set the default path.
   <%- if root? -%>
-  <%= tmux %> set-option -t <%= tmux_session_name %> <%= Tmuxinator::Config.default_path_option %> <%= tmux_root -%> 1>/dev/null
+  <%= tmux %> set-option -t <%= tmux_session_argument %> <%= Tmuxinator::Config.default_path_option %> <%= tmux_root -%> 1>/dev/null
   <%- end -%>
 
   # Create other windows.

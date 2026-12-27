@@ -16,6 +16,7 @@ describe Tmuxinator::Pane do
 
   before do
     allow(project).to receive(:name).and_return "foo"
+    allow(project).to receive(:tmux_session_target).and_return "foo"
     allow(project).to receive(:base_index).and_return 0
     allow(project).to receive(:pane_base_index).and_return 1
     allow(project).to receive(:tmux).and_return "tmux"

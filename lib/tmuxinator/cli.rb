@@ -132,7 +132,7 @@ module Tmuxinator
 
       path = config_path(name, local: options[:local])
       if File.exist?(path)
-        Kernel.system("$EDITOR #{path}") || doctor
+        open_in_editor(path) || doctor
       elsif options[:local] && name.nil?
         exit! Tmuxinator::Config::NO_LOCAL_FILE_MSG
       else
@@ -143,7 +143,13 @@ module Tmuxinator
     no_commands do
       def new_project(name)
         project_file = find_project_file(name, local: options[:local])
-        Kernel.system("$EDITOR #{project_file}") || doctor
+        open_in_editor(project_file) || doctor
+      end
+
+      # The shell gets the path as an argument, not as part of its command, so
+      # that it reaches the editor unchanged whatever its characters and bytes
+      def open_in_editor(path)
+        Kernel.system("/bin/sh", "-c", '$EDITOR "$1"', "sh", path)
       end
 
       def new_project_with_session(name, session)
@@ -333,10 +339,18 @@ module Tmuxinator
         Kernel.exec(project.kill)
       end
 
+      # A "key=value" setting for the local project, given in place of a name
+      def local_setting?(word)
+        # An option that the command does not have is not a setting
+        word.to_s.match?(/\A[^-].*=/) &&
+          !Tmuxinator::Config.local_project.nil? &&
+          !Tmuxinator::Config.exist?(name: word)
+      end
+
       def start_params(name = nil, *args)
         # project-config takes precedence over a named project in the case that
         # both are provided.
-        if options["project-config"]
+        if options["project-config"] || local_setting?(name)
           args.unshift name if name
           name = nil
         end
@@ -406,7 +420,7 @@ module Tmuxinator
 
       # project-config takes precedence over a named project in the case that
       # both are provided.
-      if options["project-config"]
+      if options["project-config"] || local_setting?(name)
         name = nil
       end
 
@@ -497,11 +511,11 @@ module Tmuxinator
         return
       end
 
-      existing_config_path = Tmuxinator::Config.project(existing)
-      new_config_path = Tmuxinator::Config.project(new)
-
       exit!("Project #{existing} doesn't exist!") \
         unless Tmuxinator::Config.exist?(name: existing)
+
+      existing_config_path = Tmuxinator::Config.project(existing)
+      new_config_path = Tmuxinator::Config.project(new)
 
       new_exists = Tmuxinator::Config.exist?(name: new)
       question = "#{new} already exists, would you like to overwrite it?"
@@ -510,7 +524,7 @@ module Tmuxinator
         FileUtils.copy_file(existing_config_path, new_config_path)
       end
 
-      Kernel.system("$EDITOR #{new_config_path}")
+      open_in_editor(new_config_path)
     end
 
     desc "delete [PROJECT1] [PROJECT2] ...", COMMANDS[:delete]
@@ -578,7 +592,10 @@ module Tmuxinator
       end
 
       say "tmuxinator projects:"
-      configs = Tmuxinator::Config.configs(active: options[:active])
+      configs = Tmuxinator::Config.configs(
+        active: options[:active],
+        stored_names: true
+      )
       if options[:newline]
         say configs.join("\n")
       else
@@ -618,12 +635,29 @@ module Tmuxinator
       name = args[0] || nil
       if args.empty? && Tmuxinator::Config.local?
         Tmuxinator::Cli.new.local
-      elsif name && !Tmuxinator::Cli::RESERVED_COMMANDS.include?(name) &&
-            Tmuxinator::Config.exist?(name: name)
+      elsif name && implicit_start?(name)
         Tmuxinator::Cli.start([:start, *args])
       else
         Tmuxinator::Cli.start(args)
       end
     end
+
+    # Whether "start" is left out before the first argument: it names a project
+    # or, with a local project file, it is "." or anything but a command
+    def self.implicit_start?(word)
+      return false if RESERVED_COMMANDS.include?(word)
+      return true if Tmuxinator::Config.exist?(name: word)
+
+      !Tmuxinator::Config.local_project.nil? &&
+        (word == "." || !thor_command?(word))
+    end
+
+    # Whether Thor reads the word as a command, an alias or a shortened form of
+    # one
+    def self.thor_command?(word)
+      all_commands.key?(word.tr("-", "_")) ||
+        find_command_possibilities(word).any?
+    end
+    private_class_method :implicit_start?, :thor_command?
   end
 end

@@ -236,10 +236,13 @@ or [specify your own](http://stackoverflow.com/a/9976282/183537).
 
 **Please note the indentation here is deliberate. YAML's indentation rules can be confusing, so if your config isn't working as expected, please check the indentation.** For a more detailed explanation of _why_ YAML behaves this way, see [this](https://stackoverflow.com/questions/50594758/why-isnt-two-spaced-yaml-parsed-like-four-spaced-yaml/50600253#50600253) Stack Overflow question.
 
-**Note:** If you're noticing inconsistencies when using a custom layout it may
-be due [#651](https://github.com/tmuxinator/tmuxinator/issues/651). See [this
-comment](https://github.com/tmuxinator/tmuxinator/issues/651#issuecomment-497780424)
-for a workaround.
+**Note:** tmux scales a layout to the size of the window it is applied to. With
+tmux 2.6 and later, `tmuxinator start` creates the session at the size of your
+terminal, so that layouts are not stretched when you attach. This does not
+happen without a terminal (for example from cron), inside tmux (where recent
+versions of tmux size the session themselves), or if you have set
+`default-size` or `window-size manual`. If you attach later from a terminal of
+another size, the layout is scaled to it.
 
 ### Pane Titles
 
@@ -394,7 +397,7 @@ tmuxinator start [project] -n [name] -p [project-config]
 
 If you use the optional `[name]` argument, it will start a new tmux session with the custom name provided. This is to enable reuse of a project without tmux session name collision.
 
-If there is a `./.tmuxinator.yml` file in the current working directory but not a named project file in `~/.tmuxinator`, tmuxinator will use the local file. This is primarily intended to be used for sharing tmux configurations in complex development environments.
+If there is a `./.tmuxinator.yml` file in the current working directory, tmuxinator will use it when you give no project name, `.`, or the `name` set in that file. Any other name means the project of that name, and a project of your own comes before the local file. A `key=value` setting in place of the name is passed to the local file by `start` and `debug`. This is primarily intended to be used for sharing tmux configurations in complex development environments.
 
 You can provide tmuxinator with a project config file using the optional `[project-config]` argument (e.g. `--project-config=path/to/my-project.yaml` or `-p path/to/my-project.yaml`). This option will override a `[project]` name (if provided) and a local tmuxinator file (if present).
 

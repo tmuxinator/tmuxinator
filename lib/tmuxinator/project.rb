@@ -36,6 +36,23 @@ module Tmuxinator
     `on_project_exit`) and will be removed in a future release.
     M
 
+    # What tells a pane and its session from those of any other tmux server:
+    # the session's ID and when it was created, the server's pid (tmux 2.1+)
+    # and the pid of the pane's process
+    PANE_IDENTITY =
+      "\#{session_id} \#{session_created} \#{pid} \#{pane_pid}"
+
+    APPEND_REFUSED =
+      "Cannot append: the tmux commands of this project do not reach the " \
+      "current session. Nothing was added to any session."
+
+    # Window names that a tmux target reads as something else: "." starts a
+    # pane, "=", "@", "+" and "-" change what follows, and some words mean a
+    # window by its place. tmux may also store "#" or "\\" in another form.
+    MISREAD_WINDOW_NAME =
+      /[.#\\]|\A[=@+-]|\A(?:[!^$]|\{(?:start|last|end|next|previous)\})\z/.
+      freeze
+
     attr_reader :yaml, :force_attach, :force_detach, :custom_name,
                 :no_pre_window
 
@@ -76,8 +93,14 @@ module Tmuxinator
 
       def stop_all
         active.
-          sort_by { |project| project.name == current_session_name ? 1 : 0 }.
+          sort_by { |project| current?(project) ? 1 : 0 }.
           each { |project| Kernel.system(project.kill) }
+      end
+
+      private
+
+      def current?(project)
+        project.stored_session_name == current_session_name
       end
     end
 
@@ -116,7 +139,8 @@ module Tmuxinator
         raise "Cannot force_attach and force_detach at the same time"
       end
 
-      if append? && !tmux_has_session?(name)
+      # A session with an ID exists. Without one, look for it by name.
+      if append? && !(append_by_id? || tmux_has_session?(name))
         raise "Cannot append to a session that does not exist"
       end
     end
@@ -163,13 +187,59 @@ module Tmuxinator
         else
           custom_name || yaml["project_name"] || yaml["name"]
         end
+      return if blank?(name)
 
-      blank?(name) ? nil : name.to_s.tr(".:", "__").shellescape
+      name = name.to_s
+      # In append mode the name is that of an existing session
+      name = append? ? name.tr(".:", "__") : SessionName.rewrite(name)
+      name.shellescape
+    end
+
+    # Read once, as append mode needs it more than once. tmux gives the bytes of
+    # the name even where the locale, such as "C", cannot hold them.
+    def current_session_name
+      @current_session_name ||=
+        super.dup.force_encoding(Encoding::UTF_8).scrub
+    end
+
+    # The session name as `tmux ls` and `display-message` show it
+    def stored_session_name
+      stored_form(name.shellsplit.join) if name?
+    end
+
+    # The session part of a target such as "session:1", escaped for the shell
+    def tmux_session_target
+      return current_session_id.shellescape if append_by_id?
+
+      exact_target? ? "=#{target_session_name}".shellescape : name
+    end
+
+    # The session as a whole target, escaped for the shell
+    def tmux_session_argument
+      return current_session_id.shellescape if append_by_id?
+      return tmux_session_name unless exact_target?
+
+      "=#{target_session_name}:".shellescape
     end
 
     # The session name as an argument to tmux
     def tmux_session_name
       TmuxArgument.escape_shellescaped(name) if name?
+    end
+
+    # The name for "new-session -s", which tmux 2.7 and later read as a format
+    def tmux_new_session_name
+      session = name.shellsplit.join
+      return tmux_session_name unless session.include?("#") &&
+                                      tmux_version >= 2.7
+
+      # "##" means "#", but 3.2 and later keep a run before "[" as written
+      escaped = session.gsub(/#+\[?/) do |run|
+        next run if run.end_with?("[") && tmux_version >= 3.2
+
+        run.gsub("#", "##")
+      end
+      TmuxArgument.escape(escaped).shellescape
     end
 
     # The project root as an argument to tmux
@@ -236,7 +306,7 @@ module Tmuxinator
       # Escapes can result in: "ArgumentError: invalid multibyte character"
       # when attempting to match `name` against `sessions`.
       # Please see issue #564.
-      unescaped_name = name.shellsplit.join("")
+      unescaped_name = stored_form(name.shellsplit.join(""))
 
       !(sessions !~ /^#{Regexp.escape(unescaped_name)}:/) ||
         utf8_session?(unescaped_name)
@@ -269,7 +339,8 @@ module Tmuxinator
     end
 
     def last_window_index
-      `tmux list-windows -F '#I'`.split.last.to_i
+      target = " -t #{current_session_id.shellescape}" if append_by_id?
+      `tmux list-windows#{target} -F '#I'`.split.last.to_i
     end
 
     def base_index
@@ -398,7 +469,15 @@ module Tmuxinator
     end
 
     def show_tmux_options
-      "#{tmux} start-server\\; " \
+      # --append uses the options of the current session's server, and leaves
+      # the project's server alone until the script has checked it
+      command = append_by_id? ? "tmux" : tmux
+      # All global options come first, for tmux_new_session_size: before 2.9,
+      # asking for "default-size" by name is an error. The indexes are asked
+      # for last, so that they win.
+      "#{command} start-server\\; " \
+        "show-option -g\\; " \
+        "show-window-option -g\\; " \
         "show-option -g base-index\\; " \
         "show-window-option -g pane-base-index\\;"
     end
@@ -407,11 +486,40 @@ module Tmuxinator
       return if append?
 
       window = windows.first.tmux_window_name_option
-      "#{tmux} new-session -d -s #{tmux_session_name} #{window}"
+      "#{tmux} new-session -d -s #{tmux_new_session_name} #{window}"
+    end
+
+    # The size arguments for "new-session", or nil to leave the size to tmux.
+    # A detached session is 80x24, and tmux 2.6 and later stretch a layout
+    # applied at that size on attach, so use the size of the terminal. Inside
+    # tmux, the terminal is a pane, which may be smaller than the client.
+    def tmux_new_session_size
+      return if append? || !ENV["TMUX"].to_s.empty?
+      return if tmux_version.to_f < 2.6
+
+      rows, cols = terminal_size
+      return unless rows.to_i.positive? && cols.to_i.positive?
+      return unless (status_rows = status_line_rows)
+
+      rows -= status_rows
+      return unless rows > 24 || cols > 80
+
+      " -x #{[cols, 80].max} -y #{[rows, 24].max}"
+    end
+
+    # A script line that stops --append unless the project's tmux command
+    # reaches the current session, by looking there for the pane that was the
+    # current one. The script asks, as the project root, the hooks and "pre"
+    # can all change which server that command talks to.
+    def tmux_append_check
+      target = "#{current_session_id}:".shellescape
+      query = "#{tmux} list-panes -s -t #{target} -F '#{PANE_IDENTITY}'"
+      "#{query} 2>/dev/null | grep -qxF #{current_pane.shellescape} || " \
+        "{ echo #{APPEND_REFUSED.shellescape} >&2; exit 1; }"
     end
 
     def tmux_kill_session_command
-      "#{tmux} kill-session -t #{tmux_session_name}"
+      "#{tmux} kill-session -t #{tmux_session_argument}"
     end
 
     def enable_pane_titles?
@@ -453,6 +561,74 @@ module Tmuxinator
     end
 
     private
+
+    # The rows and columns of the controlling terminal, if there is one
+    def terminal_size
+      IO.console&.winsize
+    rescue IOError, SystemCallError
+      nil
+    end
+
+    # The rows of the status line, or nil to leave the size to tmux: when its
+    # options are unknown, or the user has chosen how windows are sized
+    def status_line_rows
+      status, default_size, window_size =
+        tmux_config.values_at("status", "default-size", "window-size")
+      return if status.nil? || window_size == "manual"
+      # tmux 2.9 quotes the value
+      return if default_size && default_size.delete('"') != "80x24"
+
+      status == "off" ? 0 : [status.to_i, 1].max
+    end
+
+    # In append mode the name comes from tmux, so it is already as tmux has it
+    def stored_form(session, listed: true)
+      return session if append?
+
+      SessionName.stored(session, listed: listed) { tmux_version }
+    end
+
+    # The session name as a target has to give it
+    def target_session_name
+      stored_form(name.shellsplit.join, listed: false)
+    end
+
+    # Whether tmux would read the name as something other than a session name,
+    # or not match it, unless told to match it exactly with "=" (tmux 2.1+)
+    def exact_target?
+      return false unless name?
+
+      session = name.shellsplit.join
+      special = session.start_with?("=", "@", "%") ||
+                ["~", "{marked}", "{mouse}"].include?(session) ||
+                session.include?("\\") || stored_form(session).include?("\\")
+      special && tmux_version >= 2.1
+    end
+
+    # Whether to target the current session by its ID, which finds it whatever
+    # its name. tmux before 1.8 has no IDs, so the name has to do there.
+    def append_by_id?
+      append? && !current_pane.nil?
+    end
+
+    # The identity of the current pane; nil outside tmux and before 1.8
+    def current_pane
+      return @current_pane if defined?(@current_pane)
+
+      if ENV.key?("TMUX")
+        identity = `tmux display-message -p "#{PANE_IDENTITY}"`.chomp
+      end
+      @current_pane = (identity if identity.to_s.start_with?("$"))
+    end
+
+    def current_session_id
+      current_pane.split.first
+    end
+
+    # Asking tmux runs two commands, and every exact target needs the answer
+    def tmux_version
+      @tmux_version ||= Tmuxinator::Config.version
+    end
 
     # When the locale is not UTF-8, `tmux ls` replaces non-ASCII characters
     # unless given -u. This is only a fallback, as wrappers set through
@@ -534,9 +710,23 @@ module Tmuxinator
     end
 
     def startup_window_selector
-      window = selector_word(yaml["startup_window"] || base_index,
-                             configured_window_names)
-      "#{name.shellsplit.join}:#{window}"
+      value = (yaml["startup_window"] || base_index).to_s
+      window = startup_window_index(value) ||
+               selector_word(value, configured_window_names)
+      "#{tmux_session_target.shellsplit.join}:#{window}"
+    end
+
+    # The index of the configured window that +value+ names, if tmux would not
+    # find it by that name. Digits are left to tmux, which reads them as an
+    # index first.
+    def startup_window_index(value)
+      names = configured_window_names.map { |other| tmux_reading(other) }
+      name = tmux_reading(value)
+      name = tmux_reading(shell_word(value)) unless names.include?(name)
+      return unless name.match?(MISREAD_WINDOW_NAME)
+
+      position = names.index(name)
+      base_index + position if position
     end
 
     # A value naming a configured window or pane means that name. Otherwise,
@@ -547,16 +737,19 @@ module Tmuxinator
       name = tmux_reading(value.to_s)
       return name if configured.any? { |other| tmux_reading(other) == name }
 
-      words = value.to_s.shellsplit
-      words.size == 1 ? words.first : value.to_s
-    rescue ArgumentError # unmatched quote
-      value.to_s
+      shell_word(value.to_s)
     end
 
-    # The name tmux stores for a configured value, where a final "\;" stands
-    # for ";".
+    def shell_word(value)
+      words = value.shellsplit
+      words.size == 1 ? words.first : value
+    rescue ArgumentError # unmatched quote
+      value
+    end
+
+    # The name tmux stores for a configured value
     def tmux_reading(value)
-      value.sub(/\\;\z/) { ";" }
+      SessionName.tmux_reading(value)
     end
 
     def window_definitions

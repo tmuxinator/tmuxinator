@@ -28,6 +28,9 @@ require_relative "matchers/pane_matcher"
 
 RSpec.configure do |config|
   config.order = "random"
+
+  # The size of the terminal running the specs must not change a script
+  config.before { allow(IO).to receive(:console).and_return(nil) }
 end
 
 # Copied from minitest.

@@ -139,8 +139,9 @@ describe Tmuxinator::Cli do
               receive(:exist?).with(name: arg1) { false }
           end
 
-          it "should call ::start" do
-            expect(cli).to receive(:start).with(args)
+          it "should call ::start, adding :start with a local project" do
+            expected = local ? [:start, *args] : args
+            expect(cli).to receive(:start).with(expected)
             subject
           end
         end
@@ -160,6 +161,8 @@ describe Tmuxinator::Cli do
       end
 
       context "when one or more args are supplied" do
+        let(:local) { true }
+
         it_should_behave_like :bootstrap_with_arguments
       end
     end
@@ -173,7 +176,275 @@ describe Tmuxinator::Cli do
       end
 
       context "when one or more args are supplied" do
+        let(:local) { false }
+
         it_should_behave_like :bootstrap_with_arguments
+      end
+    end
+  end
+
+  describe "arguments in a directory with a local project file" do
+    let(:tmpdir) { Dir.mktmpdir }
+    let(:configs) { File.join(tmpdir, "configs") }
+    let(:local_file) { File.join(tmpdir, ".tmuxinator.yml") }
+    let(:scripts) { [] }
+
+    around do |example|
+      Dir.chdir(tmpdir) { example.run }
+    ensure
+      FileUtils.remove_entry(tmpdir)
+    end
+
+    before do
+      FileUtils.mkdir_p("#{tmpdir}/configs")
+      File.write(local_file, <<~YAML)
+        name: localp<%= @settings["env"] %>
+        windows:
+          - one:
+      YAML
+      File.write("#{tmpdir}/configs/other.yml", <<~YAML)
+        name: otherp
+        windows:
+          - one:
+      YAML
+
+      allow(Tmuxinator::Config).to receive_messages(environment: configs,
+                                                    xdg: "#{tmpdir}/xdg",
+                                                    home: "#{tmpdir}/home",
+                                                    version: 3.5)
+      allow(Tmuxinator::TmuxVersion).to receive_messages(supported?: true)
+      allow(Kernel).to receive(:exec) { |script| scripts << script }
+      session_running(false)
+    end
+
+    # Keeps the scripts from depending on the sessions of a real tmux server
+    def session_running(running)
+      allow_any_instance_of(Tmuxinator::Project).
+        to receive_messages(tmux_has_session?: running)
+    end
+
+    def run(*argv)
+      capture_io { cli.bootstrap(argv) }
+    rescue SystemExit
+      # Left alone, it would end rspec early and report no failure
+      raise "tmuxinator exited unexpectedly for #{argv}"
+    end
+
+    # The error that the command exits with, having run nothing
+    def error(*argv)
+      expect(Kernel).not_to receive(:exec)
+      out, = capture_io do
+        expect { cli.bootstrap(argv) }.to raise_error(SystemExit)
+      end
+      out
+    end
+
+    # The session that the generated script creates or kills
+    def session(script, action)
+      pattern = {
+        start: /new-session -d -s (\S+)/,
+        stop: /kill-session -t (\S+)/,
+      }.fetch(action)
+      script[pattern, 1]
+    end
+
+    def acted_on(action, *argv)
+      session_running(action == :stop)
+      out, = run(*argv)
+      session(argv.first.start_with?("deb") ? out : scripts.fetch(0), action)
+    end
+
+    {
+      "start" => :start,
+      "s" => :start,
+      "star" => :start,
+      "debug" => :start,
+      "debu" => :start,
+      "stop" => :stop,
+      "st" => :stop,
+    }.each do |command, action|
+      describe "'#{command}'" do
+        it "acts on the named project" do
+          expect(acted_on(action, command, "other")).to eq "otherp"
+        end
+
+        it "acts on the local project without a name" do
+          expect(acted_on(action, command)).to eq "localp"
+        end
+
+        it "does nothing for a project that does not exist" do
+          expect(error(command, "nosuch")).
+            to eq "Project nosuch doesn't exist.\n"
+        end
+      end
+    end
+
+    [[], ["local"], ["."], ["-n", "custom"]].each do |argv|
+      it "starts the local project for #{argv}" do
+        run(*argv)
+        expect(session(scripts.fetch(0), :start)).
+          to eq(argv.include?("-n") ? "custom" : "localp")
+      end
+    end
+
+    it "starts a project named without a command" do
+      expect(acted_on(:start, "other")).to eq "otherp"
+    end
+
+    it "does not start anything for an unknown name without a command" do
+      expect(error("nosuch")).to eq "Project nosuch doesn't exist.\n"
+    end
+
+    it "starts the project config file given with -p" do
+      File.write("file.yml", File.read("#{configs}/other.yml"))
+      run("-p", "file.yml")
+      expect(session(scripts.fetch(0), :start)).to eq "otherp"
+    end
+
+    [["env=1"], ["start", "env=1"], ["s", "env=1"]].each do |argv|
+      it "passes a setting to the local project for #{argv}" do
+        run(*argv)
+        expect(session(scripts.fetch(0), :start)).to eq "localp1"
+      end
+    end
+
+    it "passes a setting to the local project for 'debug'" do
+      expect(acted_on(:start, "debug", "env=1")).to eq "localp1"
+    end
+
+    ["stop", "st"].each do |command|
+      it "stops the local project for '#{command} env=1'" do
+        expect(acted_on(:stop, command, "env=1")).to eq "localp"
+      end
+    end
+
+    [["."], [".", "env=1"], [".", "foo"], ["start", "."], ["s", "."]].
+      each do |argv|
+        it "starts the local project for #{argv}" do
+          run(*argv)
+          expect(session(scripts.fetch(0), :start)).
+            to eq(argv.include?("env=1") ? "localp1" : "localp")
+        end
+      end
+
+    it "passes an argument after '.' to the local project" do
+      File.write(local_file, "name: <%= @args.first %>\nwindows:\n  - one:\n")
+      run(".", "foo")
+      expect(session(scripts.fetch(0), :start)).to eq "foo"
+    end
+
+    it "stops and debugs the local project for '.'" do
+      expect(acted_on(:stop, "stop", ".")).to eq "localp"
+      expect(acted_on(:start, "debug", ".")).to eq "localp"
+    end
+
+    describe "the name that the local file gives itself" do
+      {
+        "'name'" => "name: localp",
+        "'project_name'" => "project_name: localp",
+        "an ERB 'name'" => "name: <%= 'local' + 'p' %>",
+      }.each do |description, line|
+        it "is read from #{description}" do
+          File.write(local_file, "#{line}\nwindows:\n  - one:\n")
+          expect(acted_on(:stop, "stop", "localp")).to eq "localp"
+        end
+      end
+
+      it "may be a number" do
+        File.write(local_file, "name: 222\nwindows:\n  - one:\n")
+        expect(acted_on(:start, "start", "222")).to eq "222"
+      end
+
+      [["localp"], ["start", "localp"], ["s", "localp"]].each do |argv|
+        it "starts the local project for #{argv}" do
+          run(*argv)
+          expect(session(scripts.fetch(0), :start)).to eq "localp"
+        end
+      end
+
+      it "means the local project for 'debug'" do
+        expect(acted_on(:start, "debug", "localp")).to eq "localp"
+      end
+
+      it "comes after a project of that name" do
+        File.write(local_file, "name: other\nwindows:\n  - one:\n")
+        expect(acted_on(:stop, "stop", "other")).to eq "otherp"
+      end
+
+      it "is read by evaluating the file once" do
+        File.write(local_file, "<% File.write('seen', 'x', mode: 'a') %>\n" \
+                               "name: localp\nwindows:\n  - one:\n")
+        run("start", "localp")
+        expect(File.read("seen")).to eq "x"
+      end
+
+      it "leaves the file unread for commands and other projects" do
+        File.write(local_file, "<% raise 'read' %>")
+        run("ls")
+        run("start", "other")
+        expect(session(scripts.fetch(0), :start)).to eq "otherp"
+      end
+
+      it "reports a file that cannot be read, and runs nothing" do
+        File.write(local_file, "name: [")
+        expect(error("stop", "localp")).to start_with "Failed to parse"
+      end
+    end
+
+    describe "without a directory for projects" do
+      let(:configs) { "" }
+
+      before { allow(FileUtils).to receive(:mkdir_p).and_raise(Errno::EACCES) }
+
+      [["."], ["s"], ["env=1"], ["-n", "custom"]].each do |argv|
+        it "creates none for #{argv}" do
+          FileUtils.rm_rf("#{tmpdir}/configs")
+          run(*argv)
+          expect(scripts.size).to eq 1
+        end
+      end
+
+      it "creates none when the project to copy does not exist" do
+        FileUtils.rm_rf("#{tmpdir}/configs")
+        expect(error("copy", "nosuch", "new")).
+          to eq "Project nosuch doesn't exist!\n"
+      end
+
+      it "creates none for 'st'" do
+        session_running(true)
+        run("st")
+        expect(scripts.size).to eq 1
+      end
+    end
+
+    it "does not take an option that stop lacks for a setting" do
+      expect(error("stop", "--name=otherp")).
+        to eq "Project --name=otherp doesn't exist.\n"
+    end
+
+    it "does nothing for an ambiguous shortened command" do
+      expect(Kernel).not_to receive(:exec)
+      expect { capture_io { cli.bootstrap(["sto", "other"]) } }.
+        to raise_error(SystemExit)
+    end
+
+    it "lists projects for 'ls'" do
+      expect(Kernel).not_to receive(:exec)
+      expect(run("ls").first).to include("other")
+    end
+
+    ["d", "rm", "delete"].each do |command|
+      it "keeps the local file for '#{command} nosuch'" do
+        expect(run(command, "nosuch").first).to eq "nosuch does not exist!\n"
+        expect(File).to exist(local_file)
+      end
+    end
+
+    ["c", "cp", "copy"].each do |command|
+      it "does not copy the local file for '#{command} nosuch new'" do
+        expect(error(command, "nosuch", "new")).
+          to eq "Project nosuch doesn't exist!\n"
+        expect(File).not_to exist("#{configs}/new.yml")
       end
     end
   end
@@ -605,7 +876,8 @@ describe Tmuxinator::Cli do
       end
 
       it "creates and opens a tmuxinator project file" do
-        expect(Kernel).to receive(:system).with(%r{#{path}})
+        expect(Kernel).to receive(:system).
+          with("/bin/sh", "-c", '$EDITOR "$1"', "sh", path)
 
         capture_io { cli.start }
 
@@ -633,7 +905,8 @@ describe Tmuxinator::Cli do
       end
 
       it "opens the existing project file without replacing it" do
-        expect(Kernel).to receive(:system).with(%r{#{path}})
+        expect(Kernel).to receive(:system).
+          with("/bin/sh", "-c", '$EDITOR "$1"', "sh", path)
 
         capture_io { cli.start }
 
@@ -685,7 +958,8 @@ describe Tmuxinator::Cli do
         end
 
         it "just opens the file" do
-          expect(Kernel).to receive(:system).with(%r{#{project_path}})
+          expect(Kernel).to receive(:system).
+            with("/bin/sh", "-c", '$EDITOR "$1"', "sh", project_path)
           capture_io { cli.start }
         end
       end
@@ -716,7 +990,8 @@ describe Tmuxinator::Cli do
         end
 
         it "just opens the file" do
-          expect(Kernel).to receive(:system).with(%r{#{path}})
+          expect(Kernel).to receive(:system).
+            with("/bin/sh", "-c", '$EDITOR "$1"', "sh", path)
           capture_io { cli.start }
         end
       end
@@ -1356,6 +1631,14 @@ describe Tmuxinator::Cli do
       it "is a valid option" do
         expect { capture_io { cli.start } }.to_not raise_error
       end
+
+      it "counts sessions that tmux stores under another name" do
+        ARGV.replace(["list", "--active"])
+        expect(Tmuxinator::Config).to receive(:configs).
+          with(active: true, stored_names: true).and_return([])
+
+        capture_io { cli.start }
+      end
     end
 
     context "no arguments are given" do
@@ -1455,6 +1738,133 @@ describe Tmuxinator::Cli do
         path = "#{dir}/#{name}.yml"
         _ = described_class.new.generate_project_file(name, path)
         expect(file.string).to match %r{\A# #{path}$}
+      end
+    end
+  end
+
+  describe "project names that a shell or YAML reads as something else" do
+    let(:directory) { Dir.mktmpdir }
+
+    before do
+      allow(Tmuxinator::Config).to receive_messages(
+        directory: directory,
+        default?: false
+      )
+    end
+
+    after { FileUtils.remove_entry(directory) }
+
+    [
+      "web (dev", "[x]", "{x}", "a: b", "a #b", "- a", "*a", "&a", "!a", "@a",
+      "'a", "\"a", "~", "null", "0x1A", "2020-01-01", ":a", "a<%= 1 %>",
+      "<% x", "a ", " a", "x;y", "|", ">", "%a", "`a`", "false", "False",
+      "[]", "{}", "[a]", "[1, 2]", "<% x %>", "a\nb", "a\r\nb: [", "a\rb",
+      "a\u007Fb", "a\u0085b", "a\u009Fb", "a\u2028b", "a\u2029b", "a\uFFFEb"
+    ].each do |name|
+      it "creates a project named #{name.inspect}" do
+        allow(Kernel).to receive(:system).and_return(true)
+        path = "#{directory}/#{name}.yml"
+
+        described_class.new.generate_project_file(name, path)
+
+        expect(Tmuxinator::Project.load(path).yaml["name"]).to eq(name)
+      end
+    end
+
+    ["sample", "my project", "web (dev)", "a-b_c.d", "a<b", "caf\u00e9",
+     "it's", "a#b", "123", "1.5", "true"].each do |name|
+      it "writes #{name} without quotes" do
+        path = "#{directory}/p.yml"
+
+        described_class.new.generate_project_file(name, path)
+
+        expect(File.read(path, encoding: "UTF-8")).
+          to include("\nname: #{name}\n")
+      end
+    end
+
+    # In a C locale, arguments are not marked as UTF-8
+    ["caf\u00e9: x", "a: \u00e9"].each do |name|
+      it "creates a project named #{name} from an argument of bytes" do
+        path = "#{directory}/#{name}.yml".b
+
+        described_class.new.generate_project_file(name.b, path)
+
+        expect(Tmuxinator::Project.load(path).yaml["name"]).to eq(name)
+      end
+    end
+
+    # Arguments are marked with the locale's encoding, which need not be UTF-8
+    [
+      "caf\xE9".b.force_encoding("ISO-8859-1"),
+      "a\xA1E".b.force_encoding("Big5-HKSCS"),
+      "a\x81\x91".b.force_encoding("Shift_JIS")
+    ].each do |name|
+      it "writes the #{name.encoding} bytes #{name.b.inspect} as they are" do
+        path = "#{directory}/p.yml"
+
+        described_class.new.generate_project_file(name, path)
+        content = File.binread(path)
+
+        expect(content).to include("\nname: ".b + name.b + "\n".b)
+      end
+
+      it "keeps the #{name.encoding} bytes #{name.b.inspect} in the comment" do
+        path = "#{directory}/#{name.b}\x01\r\n\x1B\x7F\t<%".b
+        path.force_encoding(name.encoding)
+
+        expect(Tmuxinator::Util.yaml_comment(path).b).
+          to eq("#{directory}/".b + name.b + "     \t< %".b)
+      end
+    end
+
+    it "keeps the path of the file from being read as ERB or YAML" do
+      name = "a<%= raise %>\nb: ["
+      path = "#{directory}/#{name}.yml"
+
+      described_class.new.generate_project_file(name, path)
+
+      expect(File.foreach(path).first).
+        to eq("# #{directory}/a< %= raise %> b: [.yml\n")
+    end
+
+    describe "opening the editor" do
+      let(:editor) { "#{directory}/editor" }
+      let(:received) { "#{directory}/received" }
+
+      around do |example|
+        previous = ENV["EDITOR"]
+        example.run
+      ensure
+        ENV["EDITOR"] = previous
+      end
+
+      before do
+        File.write(editor, "#!/bin/sh\nprintf '%s\\0' \"$@\" >>'#{received}'\n")
+        File.chmod(0o755, editor)
+        ENV["EDITOR"] = "#{editor} -x"
+        allow(Kernel).to receive(:system).and_call_original
+      end
+
+      # Bytes that are not UTF-8, and a two-byte character of Shift_JIS whose
+      # second byte a shell escape would separate from the first
+      ["web (dev; $HOME '\"", "d\xFF", "a\x81\x91"].each do |name|
+        it "passes #{name.b.inspect} as one argument, byte for byte" do
+          path = "#{directory}/#{name}.yml".b
+          allow(File).to receive(:exist?).and_return(true)
+          allow(Tmuxinator::Config).to receive_messages(default_project: path,
+                                                        project: path,
+                                                        exist?: true)
+          allow(FileUtils).to receive(:copy_file)
+          cli = described_class.new([], {}, {})
+          allow(cli).to receive_messages(yes?: true)
+
+          cli.new_project(name)
+          cli.edit(name)
+          cli.copy(name, "copy")
+
+          expect(File.binread(received)).to eq(("-x\0".b + path + "\0".b) * 3)
+        end
       end
     end
   end

@@ -13,7 +13,7 @@ module Tmuxinator
     end
 
     def tmux_window_and_pane_target
-      "#{project.name}:#{window_index}.#{pane_index}"
+      "#{project.tmux_session_target}:#{window_index}.#{pane_index}"
     end
 
     def tmux_pre_command

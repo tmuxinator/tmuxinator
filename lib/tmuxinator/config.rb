@@ -9,13 +9,13 @@ module Tmuxinator
 
     class << self
       # The directory (created if needed) in which to store new projects
-      def directory
+      def directory(create: true)
         return environment if environment?
         return xdg if xdg?
         return home if home?
 
         # No project directory specified or existent, default to XDG:
-        FileUtils::mkdir_p(xdg)
+        FileUtils::mkdir_p(xdg) if create
         xdg
       end
 
@@ -66,7 +66,7 @@ module Tmuxinator
       end
 
       def default?
-        exist?(name: "default")
+        exist?(path: default)
       end
 
       def version
@@ -87,9 +87,10 @@ module Tmuxinator
 
       def exist?(name: nil, path: nil)
         return File.exist?(path) if path
-        return File.exist?(project(name)) if name
+        return false unless name
 
-        false
+        !global_project(name).nil? ||
+          File.exist?(default_project(name, create: false))
       end
 
       def local?
@@ -107,13 +108,14 @@ module Tmuxinator
         LOCAL_DEFAULTS.detect { |f| File.exist?(f) }
       end
 
-      def default_project(name)
-        "#{directory}/#{name}.yml"
+      def default_project(name, create: true)
+        "#{directory(create: create)}/#{name}.yml"
       end
 
-      # Pathname of the given project
+      # Pathname of the given project. Never the local project file, which only
+      # validate may choose for a name
       def project(name)
-        global_project(name) || local_project || default_project(name)
+        global_project(name) || default_project(name)
       end
 
       def template
@@ -136,14 +138,16 @@ module Tmuxinator
       # Sorted list of all project file basenames, including duplicates.
       #
       # @param active filter configs by active project sessions
+      # @param stored_names also count a config as active if a session has the
+      #   name that tmux stores for it, such as "a_b" for "a.b"
       # @return [Array<String>] list of project names
-      def configs(active: nil)
+      def configs(active: nil, stored_names: false)
         configs = config_file_basenames
 
         if active == true
-          configs &= active_sessions
+          configs &= running_names(configs, stored_names)
         elsif active == false
-          configs -= active_sessions
+          configs -= running_names(configs, stored_names)
         end
 
         configs
@@ -206,9 +210,12 @@ module Tmuxinator
         options[:force_attach] ||= false
         options[:force_detach] ||= false
         project_config = options.fetch(:project_config, false)
+        # A name without a project file of its own may be that of the local
+        # project, which only reading that file can tell
+        ask_local = name && !project_config && local? && !exist?(name: name)
         project_file = if valid_project_config?(project_config)
                          project_config
-                       elsif valid_local_project?(name)
+                       elsif ask_local || valid_local_project?(name)
                          local_project
                        elsif valid_standard_project?(name)
                          project(name)
@@ -218,7 +225,12 @@ module Tmuxinator
                          raise NO_PROJECT_FOUND_MSG
                        end
 
-        Tmuxinator::Project.load(project_file, options).validate!
+        project = Tmuxinator::Project.load(project_file, options)
+        if ask_local && !means_local_project?(name, project)
+          raise "Project #{name} doesn't exist."
+        end
+
+        project.validate!
       end
 
       # Deprecated methods: ignore the 1st, use the 2nd
@@ -227,6 +239,43 @@ module Tmuxinator
       alias :project_in_local :local_project
 
       private
+
+      # "." or the name that the local project file gives itself
+      def means_local_project?(name, project)
+        own_name = project.yaml["project_name"] || project.yaml["name"]
+
+        # Compare bytes, as an argument need not be marked as UTF-8
+        name == "." || name.b == own_name.to_s.b
+      end
+
+      # The names of the running sessions and, with stored_names, of the
+      # configs that they are stored forms of
+      def running_names(configs, stored_names)
+        sessions = active_sessions
+        return sessions unless stored_names
+
+        # A session that a config is named as is that config's alone. Every
+        # config, with its own session or not, may make another one ambiguous.
+        sessions + stored_configs(configs, sessions - configs)
+      end
+
+      # The configs that tmux would store under the name of one of the sessions.
+      # A session that two configs would be stored as is left to neither, as
+      # only their files could tell them apart. Those are not read, so a project
+      # whose "name" differs from its file name is not found.
+      def stored_configs(configs, sessions)
+        return [] if sessions.empty?
+
+        tmux_version = nil
+        # A file name that is not valid text cannot be rewritten
+        stored = configs.uniq.select(&:valid_encoding?).group_by do |config|
+          SessionName.stored(SessionName.rewrite(config)) do
+            tmux_version ||= version
+          end
+        end
+
+        stored.values_at(*sessions).compact.select(&:one?).flatten
+      end
 
       def asset_path(asset)
         "#{File.dirname(__FILE__)}/assets/#{asset}"
