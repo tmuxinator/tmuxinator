@@ -236,10 +236,13 @@ or [specify your own](http://stackoverflow.com/a/9976282/183537).
 
 **Please note the indentation here is deliberate. YAML's indentation rules can be confusing, so if your config isn't working as expected, please check the indentation.** For a more detailed explanation of _why_ YAML behaves this way, see [this](https://stackoverflow.com/questions/50594758/why-isnt-two-spaced-yaml-parsed-like-four-spaced-yaml/50600253#50600253) Stack Overflow question.
 
-**Note:** If you're noticing inconsistencies when using a custom layout it may
-be due [#651](https://github.com/tmuxinator/tmuxinator/issues/651). See [this
-comment](https://github.com/tmuxinator/tmuxinator/issues/651#issuecomment-497780424)
-for a workaround.
+**Note:** tmux scales a layout to the size of the window it is applied to. With
+tmux 2.6 and later, `tmuxinator start` creates the session at the size of your
+terminal, so that layouts are not stretched when you attach. This does not
+happen without a terminal (for example from cron), inside tmux (where recent
+versions of tmux size the session themselves), or if you have set
+`default-size` or `window-size manual`. If you attach later from a terminal of
+another size, the layout is scaled to it.
 
 ### Pane Titles
 

@@ -2,6 +2,7 @@
 
 require "erubi"
 require "fileutils"
+require "io/console"
 require "json"
 require "securerandom"
 require "shellwords"

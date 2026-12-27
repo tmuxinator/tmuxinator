@@ -27,7 +27,7 @@ cd <%= root || "." %>
   <%= tmux_append_check %>
 
   <%- end -%>
-  <%= tmux_new_session_command %>
+  <%= tmux_new_session_command %><%= tmux_new_session_size %>
 
   <% if Tmuxinator::Config.version < 1.7 %>
   # Set the default path for versions prior to 1.7
