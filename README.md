@@ -344,6 +344,14 @@ Project files support [ERB](https://en.wikipedia.org/wiki/ERuby#erb) for reusabi
 root: <%= ENV["MY_CUSTOM_DIR"] %>
 ```
 
+In a local `.tmuxinator.yml`, you can name the project after the current directory, so the same file can be copied to several directories without editing it:
+
+```yaml
+# ./.tmuxinator.yml
+
+name: "<%= File.basename(Dir.pwd) %>"
+```
+
 You can also pass arguments to your projects, and access them with ERB. Simple arguments are available in an array named `@args`.
 
 Eg:
