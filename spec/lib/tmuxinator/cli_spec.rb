@@ -1030,6 +1030,12 @@ describe Tmuxinator::Cli do
           capture_io { cli.start }
           expect(file.string).to_not be_empty
         end
+
+        it "sets the project root to the current directory" do
+          capture_io { cli.start }
+          expect(file.string).to include("\nroot: .\n")
+          expect(file.string).to_not include("root: ~/")
+        end
       end
 
       context "file exists" do
