@@ -222,6 +222,34 @@ describe Tmuxinator::Config do
         it { is_expected.to eq parsed_numeric_version }
       end
     end
+
+    context "with a custom tmux command" do
+      let(:version) { "3.8" }
+
+      before do
+        allow_any_instance_of(Kernel).to receive(:`).
+          with(/my-tmux\s-V/).and_return("tmux 3.8")
+      end
+
+      subject { described_class.version("my-tmux") }
+
+      it { is_expected.to eq 3.8 }
+    end
+
+    context "when the tmux command is a wrapper that reports no tmux version" do
+      let(:version) { "3.8" }
+
+      before do
+        allow_any_instance_of(Kernel).to receive(:`).
+          with(/wemux\s-V/).and_return("Usage: wemux [options]\n")
+      end
+
+      subject { described_class.version("wemux") }
+
+      it "falls back to the tmux on PATH" do
+        is_expected.to eq 3.8
+      end
+    end
   end
 
   describe "#default_path_option" do

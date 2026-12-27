@@ -29,15 +29,15 @@ cd <%= root || "." %>
   <%- end -%>
   <%= tmux_new_session_command %><%= tmux_new_session_size %>
 
-  <% if Tmuxinator::Config.version < 1.7 %>
+  <% if tmux_version < 1.7 %>
   # Set the default path for versions prior to 1.7
     <% if root? %>
-  <%= tmux %> set-option -t <%= tmux_session_argument %> <%= Tmuxinator::Config.default_path_option %> <%= tmux_root -%> 1>/dev/null
+  <%= tmux %> set-option -t <%= tmux_session_argument %> <%= Tmuxinator::Config.default_path_option(tmux_version) %> <%= tmux_root -%> 1>/dev/null
     <% end %>
   <% end %>
 
   <% if enable_pane_titles? %>
-    <% if Tmuxinator::Config.version < 2.6 %>
+    <% if tmux_version < 2.6 %>
   <%= pane_titles_not_supported_warning %>
     <% end %>
     <% if pane_title_position? && !pane_title_position_valid? %>
@@ -57,7 +57,7 @@ cd <%= root || "." %>
   <%= window.tmux_synchronize_panes %>
     <% end %>
 
-    <% if enable_pane_titles? && Tmuxinator::Config.version >= 2.6 %>
+    <% if enable_pane_titles? && tmux_version >= 2.6 %>
   <%= tmux_set_pane_title_position(window.tmux_window_target) %>
   <%= tmux_set_pane_title_format(window.tmux_window_target) %>
     <% end %>
@@ -71,7 +71,7 @@ cd <%= root || "." %>
       <% end %>
     <% else %>
       <% window.panes.each do |pane| %>
-        <% unless Tmuxinator::Config.version < 2.6 %>
+        <% unless tmux_version < 2.6 %>
   <%= pane.tmux_set_title %>
         <% end %>
         <% if pane.project.pre_window %>

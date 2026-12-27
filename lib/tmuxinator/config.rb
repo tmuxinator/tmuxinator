@@ -69,9 +69,13 @@ module Tmuxinator
         exist?(path: default)
       end
 
-      def version
-        if Tmuxinator::Doctor.installed?
-          tmux_version = `tmux -V`.split(" ")[1]
+      def version(tmux_command = "tmux")
+        if Tmuxinator::Doctor.installed? ||
+           Kernel.system("type #{tmux_command} > /dev/null 2>&1")
+          output = `#{tmux_command} -V 2>/dev/null`
+          # Wrappers such as wemux and byobu do not report a tmux version
+          output = `tmux -V` unless output.match?(/\Atmux\s/)
+          tmux_version = output.split(" ")[1]
 
           if tmux_version == "master"
             TMUX_MASTER_VERSION
@@ -81,8 +85,8 @@ module Tmuxinator
         end
       end
 
-      def default_path_option
-        version && version < 1.8 ? "default-path" : "-c"
+      def default_path_option(tmux_version = version)
+        tmux_version && tmux_version < 1.8 ? "default-path" : "-c"
       end
 
       def exist?(name: nil, path: nil)

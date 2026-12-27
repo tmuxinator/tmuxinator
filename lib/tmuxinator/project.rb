@@ -627,7 +627,7 @@ module Tmuxinator
 
     # Asking tmux runs two commands, and every exact target needs the answer
     def tmux_version
-      @tmux_version ||= Tmuxinator::Config.version
+      @tmux_version ||= Tmuxinator::Config.version(tmux_command)
     end
 
     # When the locale is not UTF-8, `tmux ls` replaces non-ASCII characters
