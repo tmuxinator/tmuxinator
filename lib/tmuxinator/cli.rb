@@ -511,11 +511,11 @@ module Tmuxinator
         return
       end
 
-      existing_config_path = Tmuxinator::Config.project(existing)
-      new_config_path = Tmuxinator::Config.project(new)
-
       exit!("Project #{existing} doesn't exist!") \
         unless Tmuxinator::Config.exist?(name: existing)
+
+      existing_config_path = Tmuxinator::Config.project(existing)
+      new_config_path = Tmuxinator::Config.project(new)
 
       new_exists = Tmuxinator::Config.exist?(name: new)
       question = "#{new} already exists, would you like to overwrite it?"

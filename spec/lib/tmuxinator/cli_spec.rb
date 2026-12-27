@@ -404,6 +404,12 @@ describe Tmuxinator::Cli do
         end
       end
 
+      it "creates none when the project to copy does not exist" do
+        FileUtils.rm_rf("#{tmpdir}/configs")
+        expect(error("copy", "nosuch", "new")).
+          to eq "Project nosuch doesn't exist!\n"
+      end
+
       it "creates none for 'st'" do
         session_running(true)
         run("st")
