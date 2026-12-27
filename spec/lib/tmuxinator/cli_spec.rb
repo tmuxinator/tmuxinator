@@ -538,6 +538,20 @@ describe Tmuxinator::Cli do
     end
   end
 
+  describe "words of the \"tree\" command that thor 1.5 adds" do
+    ["tree", "t", "tre", "-t", "--tree"].each do |word|
+      it "gives #{word.inspect} to the local project" do
+        allow(Tmuxinator::Config).to receive_messages(
+          exist?: false,
+          local_project: "./.tmuxinator.yml"
+        )
+        expect(subject).to receive(:start).with([:start, word])
+
+        subject.bootstrap([word])
+      end
+    end
+  end
+
   describe "#completions" do
     before do
       ARGV.replace(["completions", "start"])
