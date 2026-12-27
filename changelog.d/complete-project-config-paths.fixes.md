@@ -1,0 +1,1 @@
+- Complete file paths in Bash for the `-p` and `--project-config` options.

@@ -1,7 +1,11 @@
 # frozen_string_literal: true
 
 require "spec_helper"
+require "fileutils"
 require "open3"
+require "pty"
+require "timeout"
+require "tmpdir"
 
 describe "Bash completion" do
   let(:script) do
@@ -53,6 +57,70 @@ describe "Bash completion" do
 
   it "offers project names as written after a command" do
     expect(complete("start", "")).to eq(projects)
+  end
+
+  def read_bash_prompt(output)
+    Timeout.timeout(5) do
+      transcript = +""
+      until transcript.match?(/(?:\A|\n)(?:READY|CONTINUE)> \z/)
+        transcript << output.readpartial(4096)
+      end
+      transcript
+    end
+  end
+
+  # Readline performs file completion and inserts the resulting text into the
+  # command line. Check which arguments Bash executes after Tab and Enter.
+  it "completes project config paths in an interactive Bash session" do
+    Dir.mktmpdir do |dir|
+      paths = ["config/my project.yml", "home/my.yml", "onlydir/inside.yml"]
+      paths.each do |path|
+        FileUtils.mkdir_p(File.join(dir, File.dirname(path)))
+        File.write(File.join(dir, path), "")
+      end
+
+      env = {
+        "HOME" => File.join(dir, "home"),
+        "INPUTRC" => "/dev/null",
+        "TERM" => "dumb",
+        "PS1" => "READY> ",
+        "PS2" => "CONTINUE> ",
+        "SCRIPT" => script
+      }
+      bash = ["bash", "--noprofile", "--norc", "-i"]
+      PTY.spawn(env, *bash, chdir: dir) do |output, input|
+        read_bash_prompt(output)
+        input.puts('tmuxinator() { echo "COMPLETED$(printf "<%s>" "$@")"; }')
+        read_bash_prompt(output)
+        input.puts('source "$SCRIPT"')
+        read_bash_prompt(output)
+
+        config = "./config/my project.yml"
+        home_config = File.join(env.fetch("HOME"), "my.yml")
+        {
+          "start -p ./config/my\t" => "<start><-p><#{config}>",
+          "stop --project-config ./config/my\\ p\t" =>
+            "<stop><--project-config><#{config}>",
+          "start -p ~/my\t" => "<start><-p><#{home_config}>",
+          "start -p onlyd\tins\t" => "<start><-p><onlydir/inside.yml>",
+          "debug --project-config=./config/my\t" =>
+            "<debug><--project-config=#{config}>",
+          "debug --project-config=\"./config/my\t" =>
+            "<debug><--project-config=#{config}>",
+          "s --project-config='./config/my\t" =>
+            "<s><--project-config=#{config}>"
+        }.each do |command, args|
+          input.puts("tmuxinator #{command}")
+          expect(read_bash_prompt(output)).to include("COMPLETED#{args}")
+        end
+
+        input.puts("COMP_WORDBREAKS=${COMP_WORDBREAKS//=}")
+        read_bash_prompt(output)
+        input.puts("tmuxinator debug --project-config=./config/my\t")
+        expect(read_bash_prompt(output)).
+          to include("COMPLETED<debug><--project-config=#{config}>")
+      end
+    end
   end
 
   # What has been typed of the word, and the name that it starts
