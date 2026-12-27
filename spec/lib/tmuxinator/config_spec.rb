@@ -225,6 +225,16 @@ describe Tmuxinator::Config do
     end
   end
 
+  describe "#active_sessions" do
+    it "reads the session names tmux lists without a pipe" do
+      allow(Tmuxinator::Util).to receive(:capture).
+        with('tmux list-sessions -F "#S"', client: "tmux").
+        and_return("one\ntwo\n")
+
+      expect(described_class.active_sessions).to eq ["one", "two"]
+    end
+  end
+
   describe "#default_path_option" do
     context ">= 1.8" do
       before do

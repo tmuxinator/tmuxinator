@@ -52,4 +52,39 @@ describe Tmuxinator::Util do
       end
     end
   end
+
+  describe ".capture" do
+    it "returns what the command prints" do
+      expect(described_class.capture("printf '%s\\n' 'base-index 0'")).
+        to eq("base-index 0\n")
+    end
+
+    it "raises when tmux says the server is too old for the client" do
+      command = "sh -c 'echo server version is too old for client >&2'"
+
+      expect { described_class.capture(command) }.
+        to raise_error(Tmuxinator::Util::OLD_SERVER_MSG)
+    end
+
+    it "raises when a silent old server is older than the client" do
+      allow(described_class).to receive(:probe).with("tmux -V").
+        and_return("tmux 3.4\n")
+      allow(described_class).to receive(:probe).
+        with("tmux display-message -p '\#{version}'").
+        and_return("3.1c\n")
+
+      expect { described_class.capture("true", client: "tmux") }.
+        to raise_error(Tmuxinator::Util::OLD_SERVER_MSG)
+    end
+
+    it "accepts the version of a current server" do
+      allow(described_class).to receive(:probe).with("tmux -V").
+        and_return("tmux 3.4\n")
+      allow(described_class).to receive(:probe).
+        with("tmux display-message -p '\#{version}'").
+        and_return("3.4\n")
+
+      expect(described_class.capture("true", client: "tmux")).to eq("")
+    end
+  end
 end
