@@ -96,7 +96,7 @@ module Tmuxinator
         sessions = Config.active_sessions
         named = Config.configs(active: true, stored_names: true)
         pairs = named.map do |config|
-          [config, listed_session(config, sessions)]
+          [config, plain_session_name(config) || listed_session(config, sessions)]
         end
         unless sessions.empty?
           (Config.config_file_basenames.uniq - named).each do |config|
@@ -104,17 +104,24 @@ module Tmuxinator
             pairs << [config, session] if session && sessions.include?(session)
           end
         end
-        pairs.uniq(&:last)
+        pairs.select { |_, session| sessions.include?(session) }.uniq(&:last)
       end
 
       def stop_all(configs = active.map(&:first))
         configs.
-          map { |config| Config.validate(name: config) }.
+          map { |config| loaded_project(config) }.
+          compact.
           sort_by { |project| current?(project) ? 1 : 0 }.
           each { |project| Kernel.system(project.kill) }
       end
 
       private
+
+      def loaded_project(config)
+        Config.validate(name: config)
+      rescue StandardError => e
+        warn "Skipping #{config}: #{e.message}"
+      end
 
       def current?(project)
         project.stored_session_name == current_session_name
