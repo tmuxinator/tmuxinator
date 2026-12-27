@@ -1,0 +1,1 @@
+- Allow thor 1.5 and later 1.x releases (`>= 1.4`, `< 2`)
