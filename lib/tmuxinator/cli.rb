@@ -49,6 +49,11 @@ module Tmuxinator
     THOR_COMMANDS = %w[-v help].freeze
     RESERVED_COMMANDS = (COMMANDS.keys + THOR_COMMANDS).map(&:to_s).freeze
 
+    # thor 1.5 adds a "tree" command, with -t and --tree. Drop them, so that
+    # these words mean the same with every thor release
+    remove_command :tree, undefine: false if all_commands.key?("tree")
+    map.delete_if { |_, command| command.to_s == "tree" }
+
     package_name "tmuxinator" \
       unless Gem::Version.create(Thor::VERSION) < Gem::Version.create("0.18")
 

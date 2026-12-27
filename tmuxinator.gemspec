@@ -14,10 +14,12 @@ Gem::Specification.new do |s|
   s.summary       = %q{Create and manage complex tmux sessions easily.}
   s.homepage      = "https://github.com/tmuxinator/tmuxinator"
   s.license       = "MIT"
+  # RubyGems.org then refuses a release from an owner without MFA
+  s.metadata["rubygems_mfa_required"] = "true"
 
-  s.files         = Dir["lib/**/*", "spec/**/*", "bin/*", "completion/*"]
-  # Tests the release tooling in tasks/, which the gem does not ship
-  s.files        -= ["spec/lib/changelog_spec.rb"]
+  s.files         = Dir["lib/**/*", "spec/**/*", "bin/*", "completion/*", "LICENSE"]
+  # These test files that the gem does not ship: tasks/ and this gemspec
+  s.files        -= ["spec/lib/changelog_spec.rb", "spec/lib/gemspec_spec.rb"]
   s.executables   = s.files.grep(%r{^bin/}) { |f| File.basename(f) }
   s.test_files    = s.files.grep(%r{^(test|spec|features)/})
   s.require_paths = ["lib"]
@@ -44,7 +46,7 @@ Gem::Specification.new do |s|
   s.required_ruby_version = ">= 2.6"
 
   s.add_dependency "erubi", "~> 1.13"
-  s.add_dependency "thor", "~> 1.4.0"
+  s.add_dependency "thor", ">= 1.4", "< 2"
 
   s.add_development_dependency "amazing_print", "~> 1.8"
   s.add_development_dependency "bundler", ">= 1.3"
