@@ -41,9 +41,10 @@ module Tmuxinator
     def self.outdated_server?(client)
       match = probe("#{client} -V").match(/ (\d+)\.(\d+)/)
       return false unless match
+
       version = [match[1].to_i, match[2].to_i]
       return false unless (version <=> [3, 2]) >= 0 &&
-                          (version <=> [3, 6]) < 0
+                          (version <=> [3, 6]).negative?
 
       server = probe("#{client} display-message -p '\#{version}'")
       match = server.match(/\A(\d+)\.(\d+)/)
