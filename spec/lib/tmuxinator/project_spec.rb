@@ -1139,6 +1139,21 @@ describe Tmuxinator::Project do
         expect(project_with_deprecations.deprecations).to_not be_empty
       end
     end
+
+    context "with the deprecated tabs option and no windows" do
+      let(:tabs_only_project) do
+        Tmuxinator::Project.new(
+          "name" => "t",
+          "tabs" => [{ "editor" => "vim" }]
+        )
+      end
+
+      it "reports the tabs deprecation without raising" do
+        expect(tabs_only_project.deprecations).to include(
+          Tmuxinator::Project::TABS_DEP_MSG
+        )
+      end
+    end
   end
 
   describe "#commands" do
