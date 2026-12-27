@@ -459,9 +459,18 @@ module Tmuxinator
     desc "local [ARGS]", COMMANDS[:local]
     map "." => :local
     method_option "suppress-tmux-version-warning",
+                  type: :boolean,
                   desc: "Don't show a warning for unsupported tmux versions"
+    method_option :help, type: :boolean,
+                         aliases: "-h",
+                         desc: "Display usage information"
 
     def local(*args)
+      if options[:help]
+        invoke :help, ["local"]
+        return
+      end
+
       show_version_warning if version_warning?(
         options["suppress-tmux-version-warning"]
       )

@@ -711,6 +711,23 @@ describe Tmuxinator::Cli do
         expect(out).to eq ""
       end
 
+      %w[--help -h].each do |flag|
+        it "shows help without loading the local project for #{flag}" do
+          ARGV << flag
+          expect(Tmuxinator::Config).not_to receive(:validate)
+          expect(Kernel).not_to receive(:exec)
+          out, _err = capture_io { cli.start }
+          expect(out).to include("local [ARGS]")
+        end
+      end
+
+      it "keeps the first argument after the version warning flag" do
+        ARGV.push("--suppress-tmux-version-warning", "demo", "env=dev")
+        expect(Tmuxinator::Config).to receive(:validate).
+          with(hash_including(args: ["demo", "env=dev"]))
+        capture_io { cli.start }
+      end
+
       it "passes positional arguments and settings to the local project" do
         ARGV.push("demo", "env=dev")
         expect(Tmuxinator::Config).to receive(:validate).
