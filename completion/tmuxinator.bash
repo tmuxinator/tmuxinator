@@ -6,14 +6,22 @@ _tmuxinator() {
     case ${COMP_WORDS[1]-} in
         start|s|stop|st|debug)
             local previous=${COMP_WORDS[COMP_CWORD-1]-}
-            if [[ $word == --project-config=* ]]; then
+            if [[ $word == --project-config=* && ${2-} == --project-config=* ]]; then
+                # Without '=' in COMP_WORDBREAKS, Readline replaces the whole option.
                 word=${word#*=}
-                _tmuxinator_config_reply
-                return
-            elif [[ $previous == -p || $previous == --project-config ||
-                  ( $previous == = && ${COMP_WORDS[COMP_CWORD-2]-} == --project-config ) ]]; then
-                _tmuxinator_config_reply
-                return
+                local prefix
+                IFS= read prefix <<< "$word" || :
+                _tmuxinator_reply "$(compgen -f -- "$prefix" || :)" --project-config=
+                return 0
+            elif [[ $word == --project-config=* || $previous == -p ||
+                    $previous == --project-config ||
+                    ( ( $previous == = || $previous == '="' || $previous == "='" ) &&
+                      ${COMP_WORDS[COMP_CWORD-2]-} == --project-config ) ]]; then
+                # Let Readline preserve tilde expansion and continue through directories.
+                if type -t compopt >/dev/null; then
+                    compopt -o default 2>/dev/null || :
+                fi
+                return 0
             fi
             ;;
     esac
@@ -32,21 +40,6 @@ _tmuxinator() {
         completions=$(tmuxinator completions "${words[@]}")
         _tmuxinator_reply "$completions"
     fi
-}
-
-# Let Readline handle paths and directories when compopt is available.
-_tmuxinator_config_reply() {
-    if type -t compopt >/dev/null && compopt -o default 2>/dev/null; then
-        return 0
-    fi
-
-    # Bash 3 has no compopt. Use the same quoting as project-name completion.
-    local prefix
-    case $word in
-        [\'\"]*) prefix=${word:1} ;;
-        *) IFS= read prefix <<< "$word" || : ;;
-    esac
-    _tmuxinator_reply "$(compgen -f -- "$prefix" || :)"
 }
 
 # Adds the names in $1 that continue $word to COMPREPLY. readline inserts them
@@ -90,8 +83,13 @@ _tmuxinator_reply() {
                 quoted+=$char
             done
         fi
-        COMPREPLY+=( "$quoted" )
+        COMPREPLY+=( "${2-}$quoted" )
     done <<< "$1"
 }
 
-complete -F _tmuxinator tmuxinator
+if type -t compopt >/dev/null; then
+    complete -F _tmuxinator tmuxinator
+else
+    # Bash 3 can only enable the Readline fallback for the whole command.
+    complete -o default -F _tmuxinator tmuxinator
+fi
