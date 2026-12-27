@@ -317,7 +317,13 @@ module Tmuxinator
           show_continuation_prompt
         end
 
-        Kernel.exec(project.render)
+        Kernel.exec(project_script(project))
+      end
+
+      def project_script(project)
+        project.render
+      rescue StandardError => e
+        exit! e.message
       end
 
       def version_warning?(suppress_flag)
@@ -504,7 +510,7 @@ module Tmuxinator
 
       project = create_project(params)
 
-      say project.render
+      say project_script(project)
     end
 
     desc "copy [EXISTING] [NEW]", COMMANDS[:copy]

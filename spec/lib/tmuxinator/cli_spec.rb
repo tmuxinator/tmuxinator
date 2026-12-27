@@ -588,6 +588,16 @@ describe Tmuxinator::Cli do
       end
     end
 
+    context "with an invalid window command" do
+      it "prints the error and exits" do
+        project.yaml["windows"] = [{ "w" => [{ "echo a" => "b" }] }]
+
+        expect(Kernel).not_to receive(:exec)
+        expect { cli.start }.to raise_error(SystemExit).
+          and output(/undefined method/).to_stdout
+      end
+    end
+
     context "with --help flag" do
       it "shows help instead of starting project" do
         ARGV.replace(["start", "--help"])
