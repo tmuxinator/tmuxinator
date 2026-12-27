@@ -398,6 +398,18 @@ describe Tmuxinator::Cli do
       end
     end
 
+    it "leaves the destination alone when the project to copy is a directory" do
+      FileUtils.rm_rf("#{tmpdir}/configs")
+      FileUtils.mkdir_p("#{configs}/a.yml")
+      contents = "name: b\nwindows:\n  - one:\n"
+      File.write("#{configs}/b.yml", contents)
+      allow(FileUtils).to receive(:copy_file).and_call_original
+      allow(Thor::LineEditor).to receive_messages(readline: "y")
+
+      expect(error("copy", "a", "b")).to eq "Project a doesn't exist!\n"
+      expect(File.read("#{configs}/b.yml")).to eq contents
+    end
+
     describe "without a directory for projects" do
       let(:configs) { "" }
 
