@@ -50,7 +50,7 @@ export EDITOR='vim'
 
 ## tmux
 
-The recommended version of tmux to use is 1.8 or later, with the exception of 2.5, which is **not** supported (see [issue 536](https://github.com/tmuxinator/tmuxinator/issues/536) for details). Your mileage may vary for
+The recommended version of tmux to use is 1.8 or later. tmux 2.5 had a bug that could keep a session from starting when no other session existed (see [issue 536](https://github.com/tmuxinator/tmuxinator/issues/536)); if you run into it, use 2.6 or later. Your mileage may vary for
 earlier versions. Refer to the FAQ for any odd behaviour.
 
 ## Completion
@@ -62,11 +62,11 @@ commands to put the completion files where they'll be loaded by your shell.
 
 ### bash
 ```bash
-wget https://raw.githubusercontent.com/tmuxinator/tmuxinator/master/completion/tmuxinator.bash -O /etc/bash_completion.d/tmuxinator.bash
+sudo wget https://raw.githubusercontent.com/tmuxinator/tmuxinator/master/completion/tmuxinator.bash -O /etc/bash_completion.d/tmuxinator.bash
 ```
 ### zsh
 ```bash
-wget https://raw.githubusercontent.com/tmuxinator/tmuxinator/master/completion/tmuxinator.zsh -O /usr/local/share/zsh/site-functions/_tmuxinator
+sudo wget https://raw.githubusercontent.com/tmuxinator/tmuxinator/master/completion/tmuxinator.zsh -O /usr/local/share/zsh/site-functions/_tmuxinator
 ```
 Note: ZSH's completion files can be put in other locations in your `$fpath`. Please refer to the [manual](http://zsh.sourceforge.net/Doc/Release/Functions.html) for more details.
 
@@ -97,9 +97,9 @@ tmuxinator new --local [project]
 
 Use `tmuxinator open [project]` to create or open a config in your editor, or
 `tmuxinator edit [project]` to edit an existing config without creating a new
-one. `new`, `open`, and `edit` are aliased to `n`, `o`, and `e`. Please note
-that dots can't be used in project names as tmux uses them internally to
-delimit between windows and panes. Your default editor (`$EDITOR`) is used to
+one. `new`, `open`, and `edit` are aliased to `n`, `o`, and `e`. tmux uses `.`
+and `:` to delimit between sessions, windows and panes, so tmuxinator replaces
+them with `_` in the session name. Your default editor (`$EDITOR`) is used to
 open the file.
 If this is a new project you will see this default config:
 
@@ -181,9 +181,11 @@ session. This can be done by running the following command:
 tmuxinator new [project] [session]
 ```
 
-This will record the windows, along with their specified layout, panes,
-tmux session options, and project root based on the tmux
-default-path of the specified tmux session in the new tmuxinator project.
+This will record the windows of the specified tmux session, with their layouts
+and the folder of each pane, in the new tmuxinator project. The project root is
+the folder of the current pane (before tmux 1.9, the session's `default-path`,
+if set). Commands running in the panes and tmux session options are not
+recorded.
 
 ## Windows
 
@@ -215,9 +217,6 @@ windows:
 This takes precedence over the main root option.
 
 ## Panes
-
-**_Note that if you wish to use panes, make sure that you do not have `.` in your project name. tmux uses `.` to delimit between window and pane indices,
-and tmuxinator uses the project name in combination with these indices to target the correct pane or window._**
 
 Panes are optional and are children of window entries, but unlike windows, they do not need a name. In the following example, the `editor` window has 2 panes, one running vim, the other guard.
 
@@ -271,7 +270,7 @@ windows:
         - vim
         - guard
         - devlog
-      focused_pane: 2 # Focus the last pane
+      focused_pane: 2 # Focus the last pane (for the startup window, see below)
 ```
 
 When using named panes, you may specify a pane by its name.
@@ -286,7 +285,7 @@ windows:
       focused_pane: guard
 ```
 
-`focused_pane` selects the active pane within that window when the window is configured. The top-level `startup_window` and `startup_pane` options still control which window and pane are finally selected when tmuxinator finishes starting the project.
+`focused_pane` selects the active pane within that window when the window is configured. The top-level `startup_window` and `startup_pane` options still control which window and pane are finally selected when tmuxinator finishes starting the project. In the startup window (the first window unless `startup_window` is set), the first pane is selected unless `startup_pane` is set, whatever that window's `focused_pane`.
 
 ## Project hooks
 
@@ -383,8 +382,10 @@ In a local `.tmuxinator.yml`, you can name the project after the current directo
 ```yaml
 # ./.tmuxinator.yml
 
-name: "<%= File.basename(Dir.pwd) %>"
+name: <%= File.basename(Dir.pwd).to_json %>
 ```
+
+`to_json` adds the quotes, and keeps names with characters such as `"` or `\` intact.
 
 You can also pass arguments to your projects, and access them with ERB. Simple arguments are available in an array named `@args`.
 
@@ -406,7 +407,7 @@ You can also pass key-value pairs using the format `key=value`. These will be av
 
 Eg:
 ```bash
-$ tmuxinator start project workspace=~/workspace/todo
+$ tmuxinator start project workspace=workspace/todo
 ```
 
 ```yaml
@@ -445,13 +446,18 @@ You can provide tmuxinator with a project config file using the optional `[proje
 
 ## Shorthand
 
-The [shell completion files](#completion) also include a shorthand alias for tmuxinator that can be used in place of the full name*.
+You can use a shorter name, such as `mux`, in place of the full name by adding
+an alias to your shell's RC file:
+
+```bash
+alias mux=tmuxinator
+```
 
 ```
 mux [command]
 ```
 
-*The `mux` alias has been removed from the Zsh completion script because it was resulting in unexpected behavior in some setups. Including aliases in completion scripts is not standard practice and the Bash and Fish aliases may be removed in a future release. Going forward, users should create their own aliases in their shell's RC file (e.g. `alias mux=tmuxinator`).
+The [shell completion files](#completion) no longer define this alias.
 
 ## Other Commands
 
