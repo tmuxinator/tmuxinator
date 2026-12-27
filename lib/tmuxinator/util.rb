@@ -1,8 +1,63 @@
 # frozen_string_literal: true
 
+require "tempfile"
+
 module Tmuxinator
   module Util
     include Thor::Actions
+
+    # tmux says this when the server is too old for the client. Servers from
+    # 3.1c or older also keep the write end of a pipe open after a client from
+    # 3.2 to 3.5a exits, so reading the pipe never returns (tmux/tmux#2659).
+    OLD_SERVER_MSG = "The running tmux server is older than the tmux client. " \
+                     "Restart it with `tmux kill-server` and try again."
+
+    # Run a command and read its output through temporary files instead of
+    # pipes. When a 3.1c or older server drops output without a message,
+    # comparing its version with the client's tells it apart from no output.
+    def self.capture(command, client: nil)
+      out_file = Tempfile.new("tmuxinator-output")
+      err_file = Tempfile.new("tmuxinator-error")
+      out_file.close
+      err_file.close
+      system("#{command} > #{out_file.path.shellescape} " \
+             "2> #{err_file.path.shellescape}")
+      output = File.read(out_file.path)
+      error = File.read(err_file.path)
+
+      if error.include?("server version is too old for client") ||
+         (output.empty? && error.empty? && client && outdated_server?(client))
+        raise OLD_SERVER_MSG
+      end
+
+      $stderr.write(error) unless error.empty?
+      output
+    ensure
+      out_file.close! if out_file
+      err_file.close! if err_file
+    end
+
+    # Whether +client+ is from 3.2 to 3.5a and talks to a server older than 3.2
+    def self.outdated_server?(client)
+      match = probe("#{client} -V").match(/ (\d+)\.(\d+)/)
+      return false unless match
+      return false unless [match[1].to_i, match[2].to_i] >= [3, 2] &&
+                          [match[1].to_i, match[2].to_i] < [3, 6]
+
+      server = probe("#{client} display-message -p '\#{version}'")
+      match = server.match(/\A(\d+)\.(\d+)/)
+      !match.nil? && [match[1].to_i, match[2].to_i] < [3, 2]
+    end
+
+    def self.probe(command)
+      file = Tempfile.new("tmuxinator-version")
+      file.close
+      system("#{command} > #{file.path.shellescape} 2> /dev/null")
+      File.read(file.path)
+    ensure
+      file.close! if file
+    end
+    private_class_method :probe
 
     # Line breaks, which end a YAML comment, and other characters that YAML
     # does not accept as they are

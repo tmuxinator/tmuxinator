@@ -1397,4 +1397,15 @@ describe Tmuxinator::Project do
       end
     end
   end
+
+  describe "#extract_tmux_config" do
+    it "reads the options tmux prints through a temporary file" do
+      allow(project).to receive(:show_tmux_options).
+        and_return("printf '%s\\n' 'base-index 0' 'default-size 80x24'")
+
+      expect(project.send(:extract_tmux_config)).to eq(
+        "base-index" => "0", "default-size" => "80x24"
+      )
+    end
+  end
 end

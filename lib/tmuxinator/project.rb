@@ -652,7 +652,7 @@ module Tmuxinator
     def extract_tmux_config
       options_hash = {}
 
-      `#{show_tmux_options}`.
+      Util.capture(show_tmux_options, client: tmux).
         encode("UTF-8", invalid: :replace).
         split("\n").
         map do |entry|
