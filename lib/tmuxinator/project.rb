@@ -86,13 +86,23 @@ module Tmuxinator
         Hash[settings]
       end
 
+      # Projects that have a running session. The project files are read,
+      # because the session name need not match the file name. A file that
+      # fails to load is left out, so that it cannot hide the other projects.
       def active
-        Tmuxinator::Config.configs(active: true).
-          map { |config| Config.validate(name: config) }
+        sessions = Config.active_sessions
+        Config.config_file_basenames.uniq.map do |config|
+          project = begin
+            Config.validate(name: config)
+          rescue StandardError
+            nil
+          end
+          project if project && sessions.include?(project.stored_session_name)
+        end.compact
       end
 
-      def stop_all
-        active.
+      def stop_all(projects = active)
+        projects.
           sort_by { |project| current?(project) ? 1 : 0 }.
           each { |project| Kernel.system(project.kill) }
       end

@@ -701,6 +701,18 @@ describe Tmuxinator::Cli do
       expect(err).to eq ""
       expect(out).to eq ""
     end
+
+    it "lists the running sessions at the confirmation prompt" do
+      running = instance_double(Tmuxinator::Project, stored_session_name: "api")
+      allow(Tmuxinator::Project).to receive(:active).and_return([running])
+      allow(cli).to receive(:yes?).and_return(false)
+      expect(Tmuxinator::Project).not_to receive(:stop_all)
+      ARGV.replace(["stop-all"])
+
+      out, _err = capture_io { cli.start }
+
+      expect(out).to include("api")
+    end
   end
 
   describe "#local" do

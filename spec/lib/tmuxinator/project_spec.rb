@@ -383,19 +383,32 @@ describe Tmuxinator::Project do
         end
       end
 
-      # A project that is only probably running is not read, so that its file
-      # and its hooks cannot keep the others from being stopped
-      it "reads only the projects named as a running session" do
+      # Every project file is read, so a project whose "name" differs from its
+      # file name is stopped too. One that fails to load is skipped.
+      it "stops the projects whose session is running, whatever the file name" do
         allow(Tmuxinator::Config).to receive_messages(
-          config_file_basenames: ["a.b", "web"],
-          active_sessions: ["a_b", "web"]
+          config_file_basenames: ["a.b", "renamed", "web", "broken"],
+          active_sessions: ["a_b", "api", "web"]
         )
         allow(described_class).to receive_messages(current_session_name: "")
-        web = project_named("web")
-        allow(web).to receive(:kill).and_return("web")
-        expect(Tmuxinator::Config).to receive(:validate).once.
-          with(name: "web").and_return(web)
-        expect(Kernel).to receive(:system).once.with("web")
+        named = {
+          "a.b" => project_named("a.b"),
+          "renamed" => project_named("api"),
+          "web" => project_named("web")
+        }
+        named.each do |config, project|
+          allow(project).to receive(:kill).and_return("kill #{config}")
+        end
+        allow(Tmuxinator::Config).to receive(:validate) do |name:|
+          named.fetch(name) do
+            raise "Failed to parse config file: broken"
+          end
+        end
+
+        expect(Kernel).to receive(:system).with("kill web")
+        expect(Kernel).to receive(:system).with("kill renamed")
+        expect(Kernel).not_to receive(:system).with("kill a.b")
+        expect(Kernel).not_to receive(:system).with("kill broken")
 
         described_class.stop_all
       end
