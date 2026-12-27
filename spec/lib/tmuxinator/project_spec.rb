@@ -385,7 +385,7 @@ describe Tmuxinator::Project do
 
       # Every project file is read, so a project whose "name" differs from its
       # file name is stopped too. One that fails to load is skipped.
-      it "stops the projects whose session is running, whatever the file name" do
+      it "stops the running projects, whatever the file name" do
         allow(Tmuxinator::Config).to receive_messages(
           config_file_basenames: ["a.b", "renamed", "web", "broken"],
           active_sessions: ["a_b", "api", "web"]
