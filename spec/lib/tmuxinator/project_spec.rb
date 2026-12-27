@@ -366,9 +366,9 @@ describe Tmuxinator::Project do
     end
 
     describe ".stop_all" do
-      ["app (dev)", "aaa dev", "a\\b"].each do |name|
-        it "stops the current session #{name} last" do
-          current = project_named(name)
+      ["app (dev)", "aaa dev", "a\\b"].each do |session|
+        it "stops the current session #{session} last" do
+          current = project_named(session)
           other = project_named("web")
           allow(described_class).to receive(:active).and_return(
             [["current", current.stored_session_name],

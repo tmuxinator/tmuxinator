@@ -125,7 +125,7 @@ module Tmuxinator
         stored = SessionName.stored(SessionName.rewrite(config)) do
           Config.version
         end
-        sessions.find { |session| [config, stored].include?(session) }
+        sessions.detect { |session| [config, stored].include?(session) }
       end
 
       # The session that a project file names itself, read from the file
