@@ -225,6 +225,9 @@ describe Tmuxinator::Cli do
 
     def run(*argv)
       capture_io { cli.bootstrap(argv) }
+    rescue SystemExit
+      # Left alone, it would end rspec early and report no failure
+      raise "tmuxinator exited unexpectedly for #{argv}"
     end
 
     # The error that the command exits with, having run nothing
@@ -415,7 +418,8 @@ describe Tmuxinator::Cli do
 
     it "does nothing for an ambiguous shortened command" do
       expect(Kernel).not_to receive(:exec)
-      expect { run("sto", "other") }.to raise_error(SystemExit)
+      expect { capture_io { cli.bootstrap(["sto", "other"]) } }.
+        to raise_error(SystemExit)
     end
 
     it "lists projects for 'ls'" do
