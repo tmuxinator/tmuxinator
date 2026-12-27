@@ -139,8 +139,9 @@ describe Tmuxinator::Cli do
               receive(:exist?).with(name: arg1) { false }
           end
 
-          it "should call ::start" do
-            expect(cli).to receive(:start).with(args)
+          it "should call ::start, adding :start with a local project" do
+            expected = local ? [:start, *args] : args
+            expect(cli).to receive(:start).with(expected)
             subject
           end
         end
@@ -160,6 +161,8 @@ describe Tmuxinator::Cli do
       end
 
       context "when one or more args are supplied" do
+        let(:local) { true }
+
         it_should_behave_like :bootstrap_with_arguments
       end
     end
@@ -173,7 +176,275 @@ describe Tmuxinator::Cli do
       end
 
       context "when one or more args are supplied" do
+        let(:local) { false }
+
         it_should_behave_like :bootstrap_with_arguments
+      end
+    end
+  end
+
+  describe "arguments in a directory with a local project file" do
+    let(:tmpdir) { Dir.mktmpdir }
+    let(:configs) { File.join(tmpdir, "configs") }
+    let(:local_file) { File.join(tmpdir, ".tmuxinator.yml") }
+    let(:scripts) { [] }
+
+    around do |example|
+      Dir.chdir(tmpdir) { example.run }
+    ensure
+      FileUtils.remove_entry(tmpdir)
+    end
+
+    before do
+      FileUtils.mkdir_p("#{tmpdir}/configs")
+      File.write(local_file, <<~YAML)
+        name: localp<%= @settings["env"] %>
+        windows:
+          - one:
+      YAML
+      File.write("#{tmpdir}/configs/other.yml", <<~YAML)
+        name: otherp
+        windows:
+          - one:
+      YAML
+
+      allow(Tmuxinator::Config).to receive_messages(environment: configs,
+                                                    xdg: "#{tmpdir}/xdg",
+                                                    home: "#{tmpdir}/home",
+                                                    version: 3.5)
+      allow(Tmuxinator::TmuxVersion).to receive_messages(supported?: true)
+      allow(Kernel).to receive(:exec) { |script| scripts << script }
+      session_running(false)
+    end
+
+    # Keeps the scripts from depending on the sessions of a real tmux server
+    def session_running(running)
+      allow_any_instance_of(Tmuxinator::Project).
+        to receive_messages(tmux_has_session?: running)
+    end
+
+    def run(*argv)
+      capture_io { cli.bootstrap(argv) }
+    rescue SystemExit
+      # Left alone, it would end rspec early and report no failure
+      raise "tmuxinator exited unexpectedly for #{argv}"
+    end
+
+    # The error that the command exits with, having run nothing
+    def error(*argv)
+      expect(Kernel).not_to receive(:exec)
+      out, = capture_io do
+        expect { cli.bootstrap(argv) }.to raise_error(SystemExit)
+      end
+      out
+    end
+
+    # The session that the generated script creates or kills
+    def session(script, action)
+      pattern = {
+        start: /new-session -d -s (\S+)/,
+        stop: /kill-session -t (\S+)/,
+      }.fetch(action)
+      script[pattern, 1]
+    end
+
+    def acted_on(action, *argv)
+      session_running(action == :stop)
+      out, = run(*argv)
+      session(argv.first.start_with?("deb") ? out : scripts.fetch(0), action)
+    end
+
+    {
+      "start" => :start,
+      "s" => :start,
+      "star" => :start,
+      "debug" => :start,
+      "debu" => :start,
+      "stop" => :stop,
+      "st" => :stop,
+    }.each do |command, action|
+      describe "'#{command}'" do
+        it "acts on the named project" do
+          expect(acted_on(action, command, "other")).to eq "otherp"
+        end
+
+        it "acts on the local project without a name" do
+          expect(acted_on(action, command)).to eq "localp"
+        end
+
+        it "does nothing for a project that does not exist" do
+          expect(error(command, "nosuch")).
+            to eq "Project nosuch doesn't exist.\n"
+        end
+      end
+    end
+
+    [[], ["local"], ["."], ["-n", "custom"]].each do |argv|
+      it "starts the local project for #{argv}" do
+        run(*argv)
+        expect(session(scripts.fetch(0), :start)).
+          to eq(argv.include?("-n") ? "custom" : "localp")
+      end
+    end
+
+    it "starts a project named without a command" do
+      expect(acted_on(:start, "other")).to eq "otherp"
+    end
+
+    it "does not start anything for an unknown name without a command" do
+      expect(error("nosuch")).to eq "Project nosuch doesn't exist.\n"
+    end
+
+    it "starts the project config file given with -p" do
+      File.write("file.yml", File.read("#{configs}/other.yml"))
+      run("-p", "file.yml")
+      expect(session(scripts.fetch(0), :start)).to eq "otherp"
+    end
+
+    [["env=1"], ["start", "env=1"], ["s", "env=1"]].each do |argv|
+      it "passes a setting to the local project for #{argv}" do
+        run(*argv)
+        expect(session(scripts.fetch(0), :start)).to eq "localp1"
+      end
+    end
+
+    it "passes a setting to the local project for 'debug'" do
+      expect(acted_on(:start, "debug", "env=1")).to eq "localp1"
+    end
+
+    ["stop", "st"].each do |command|
+      it "stops the local project for '#{command} env=1'" do
+        expect(acted_on(:stop, command, "env=1")).to eq "localp"
+      end
+    end
+
+    [["."], [".", "env=1"], [".", "foo"], ["start", "."], ["s", "."]].
+      each do |argv|
+        it "starts the local project for #{argv}" do
+          run(*argv)
+          expect(session(scripts.fetch(0), :start)).
+            to eq(argv.include?("env=1") ? "localp1" : "localp")
+        end
+      end
+
+    it "passes an argument after '.' to the local project" do
+      File.write(local_file, "name: <%= @args.first %>\nwindows:\n  - one:\n")
+      run(".", "foo")
+      expect(session(scripts.fetch(0), :start)).to eq "foo"
+    end
+
+    it "stops and debugs the local project for '.'" do
+      expect(acted_on(:stop, "stop", ".")).to eq "localp"
+      expect(acted_on(:start, "debug", ".")).to eq "localp"
+    end
+
+    describe "the name that the local file gives itself" do
+      {
+        "'name'" => "name: localp",
+        "'project_name'" => "project_name: localp",
+        "an ERB 'name'" => "name: <%= 'local' + 'p' %>",
+      }.each do |description, line|
+        it "is read from #{description}" do
+          File.write(local_file, "#{line}\nwindows:\n  - one:\n")
+          expect(acted_on(:stop, "stop", "localp")).to eq "localp"
+        end
+      end
+
+      it "may be a number" do
+        File.write(local_file, "name: 222\nwindows:\n  - one:\n")
+        expect(acted_on(:start, "start", "222")).to eq "222"
+      end
+
+      [["localp"], ["start", "localp"], ["s", "localp"]].each do |argv|
+        it "starts the local project for #{argv}" do
+          run(*argv)
+          expect(session(scripts.fetch(0), :start)).to eq "localp"
+        end
+      end
+
+      it "means the local project for 'debug'" do
+        expect(acted_on(:start, "debug", "localp")).to eq "localp"
+      end
+
+      it "comes after a project of that name" do
+        File.write(local_file, "name: other\nwindows:\n  - one:\n")
+        expect(acted_on(:stop, "stop", "other")).to eq "otherp"
+      end
+
+      it "is read by evaluating the file once" do
+        File.write(local_file, "<% File.write('seen', 'x', mode: 'a') %>\n" \
+                               "name: localp\nwindows:\n  - one:\n")
+        run("start", "localp")
+        expect(File.read("seen")).to eq "x"
+      end
+
+      it "leaves the file unread for commands and other projects" do
+        File.write(local_file, "<% raise 'read' %>")
+        run("ls")
+        run("start", "other")
+        expect(session(scripts.fetch(0), :start)).to eq "otherp"
+      end
+
+      it "reports a file that cannot be read, and runs nothing" do
+        File.write(local_file, "name: [")
+        expect(error("stop", "localp")).to start_with "Failed to parse"
+      end
+    end
+
+    describe "without a directory for projects" do
+      let(:configs) { "" }
+
+      before { allow(FileUtils).to receive(:mkdir_p).and_raise(Errno::EACCES) }
+
+      [["."], ["s"], ["env=1"], ["-n", "custom"]].each do |argv|
+        it "creates none for #{argv}" do
+          FileUtils.rm_rf("#{tmpdir}/configs")
+          run(*argv)
+          expect(scripts.size).to eq 1
+        end
+      end
+
+      it "creates none when the project to copy does not exist" do
+        FileUtils.rm_rf("#{tmpdir}/configs")
+        expect(error("copy", "nosuch", "new")).
+          to eq "Project nosuch doesn't exist!\n"
+      end
+
+      it "creates none for 'st'" do
+        session_running(true)
+        run("st")
+        expect(scripts.size).to eq 1
+      end
+    end
+
+    it "does not take an option that stop lacks for a setting" do
+      expect(error("stop", "--name=otherp")).
+        to eq "Project --name=otherp doesn't exist.\n"
+    end
+
+    it "does nothing for an ambiguous shortened command" do
+      expect(Kernel).not_to receive(:exec)
+      expect { capture_io { cli.bootstrap(["sto", "other"]) } }.
+        to raise_error(SystemExit)
+    end
+
+    it "lists projects for 'ls'" do
+      expect(Kernel).not_to receive(:exec)
+      expect(run("ls").first).to include("other")
+    end
+
+    ["d", "rm", "delete"].each do |command|
+      it "keeps the local file for '#{command} nosuch'" do
+        expect(run(command, "nosuch").first).to eq "nosuch does not exist!\n"
+        expect(File).to exist(local_file)
+      end
+    end
+
+    ["c", "cp", "copy"].each do |command|
+      it "does not copy the local file for '#{command} nosuch new'" do
+        expect(error(command, "nosuch", "new")).
+          to eq "Project nosuch doesn't exist!\n"
+        expect(File).not_to exist("#{configs}/new.yml")
       end
     end
   end

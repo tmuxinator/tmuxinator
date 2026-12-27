@@ -489,9 +489,12 @@ describe Tmuxinator::Config do
     end
 
     context "with a local project, but no global project" do
-      it "gets the project as path to the yml file" do
-        expect(File).to receive(:exist?).with(default) { true }
-        expect(described_class.project("sample")).to eq "./.tmuxinator.yml"
+      it "does not return the local project for the name" do
+        allow(File).to receive(:exist?).and_call_original
+        allow(File).to receive(:exist?).with(default) { true }
+        expect(described_class.project("new-project")).
+          to eq "#{directory}/new-project.yml"
+        expect(described_class.exist?(name: "new-project")).to be false
       end
     end
 
