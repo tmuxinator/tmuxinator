@@ -454,7 +454,7 @@ module Tmuxinator
         return unless yes?("Are you sure? (n/y)")
       end
 
-      Project.stop_all
+      Project.stop_all(projects.map(&:first))
     end
 
     desc "local [ARGS]", COMMANDS[:local]

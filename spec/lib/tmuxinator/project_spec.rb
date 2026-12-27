@@ -438,6 +438,33 @@ describe Tmuxinator::Project do
           described_class.stop_all
         end
       end
+
+      it "lists the name in the file, not the file name" do
+        allow(Tmuxinator::Config).to receive_messages(
+          configs: ["a"], config_file_basenames: ["a"],
+          active_sessions: ["a", "b"]
+        )
+
+        Dir.mktmpdir do |dir|
+          path = File.join(dir, "a.yml")
+          File.write(path, "name: b\n")
+          allow(Tmuxinator::Config).to receive(:project).and_return(path)
+
+          expect(described_class.active).to eq [["a", "b"]]
+        end
+      end
+
+      it "stops the others if a project fails to load" do
+        web = project_named("web")
+        allow(web).to receive(:kill).and_return("kill web")
+        allow(Tmuxinator::Config).to receive(:validate) do |name:|
+          name == "web" ? web : raise("no windows")
+        end
+
+        expect(Kernel).to receive(:system).with("kill web")
+        expect { described_class.stop_all(["notes", "web"]) }.
+          to output("Skipping notes: no windows\n").to_stderr
+      end
     end
   end
 
