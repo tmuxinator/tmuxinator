@@ -1140,6 +1140,14 @@ describe Tmuxinator::Project do
       end
     end
 
+    context "with tmux_command set to wemux" do
+      it "reports the wemux deprecation" do
+        expect(wemux_project.deprecations).to include(
+          Tmuxinator::Project::WEMUX_DEP_MSG
+        )
+      end
+    end
+
     context "with the deprecated tabs option and no windows" do
       let(:tabs_only_project) do
         Tmuxinator::Project.new(

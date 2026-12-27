@@ -35,6 +35,11 @@ module Tmuxinator
     DEPRECATION: The `post` option has been replaced by project hooks (`on_project_stop` and
     `on_project_exit`) and will be removed in a future release.
     M
+    WEMUX_DEP_MSG = <<-M
+    DEPRECATION: wemux support will be removed in a future major release, as
+    wemux is no longer maintained. If you use it, please tell us at
+    https://github.com/tmuxinator/tmuxinator/discussions/1057
+    M
 
     # What tells a pane and its session from those of any other tmux server:
     # the session's ID and when it was created, the server's pid (tmux 2.1+)
@@ -417,7 +422,8 @@ module Tmuxinator
         cli_args?,
         legacy_synchronize?,
         pre?,
-        post?
+        post?,
+        wemux?
       ]
     end
 
@@ -428,7 +434,8 @@ module Tmuxinator
         CLIARGS_DEP_MSG,
         SYNC_DEP_MSG,
         PRE_DEP_MSG,
-        POST_DEP_MSG
+        POST_DEP_MSG,
+        WEMUX_DEP_MSG
       ]
     end
 
