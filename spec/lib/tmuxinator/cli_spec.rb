@@ -403,6 +403,8 @@ describe Tmuxinator::Cli do
       FileUtils.mkdir_p("#{configs}/a.yml")
       contents = "name: b\nwindows:\n  - one:\n"
       File.write("#{configs}/b.yml", contents)
+      allow(FileUtils).to receive(:copy_file).and_call_original
+      allow(Thor::LineEditor).to receive_messages(readline: "y")
 
       expect(error("copy", "a", "b")).to eq "Project a doesn't exist!\n"
       expect(File.read("#{configs}/b.yml")).to eq contents

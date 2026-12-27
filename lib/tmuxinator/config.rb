@@ -89,8 +89,9 @@ module Tmuxinator
         return File.exist?(path) if path
         return false unless name
 
+        project_path = default_project(name, create: false)
         !global_project(name).nil? ||
-          File.file?(default_project(name, create: false))
+          (File.exist?(project_path) && !File.directory?(project_path))
       end
 
       def local?
@@ -166,7 +167,7 @@ module Tmuxinator
       def config_file_basenames
         directories.flat_map do |directory|
           Dir["#{directory}/**/*.yml"].map do |path|
-            next unless File.file?(path)
+            next if File.directory?(path)
 
             path.gsub("#{directory}/", "").gsub(".yml", "")
           end.compact
@@ -290,7 +291,7 @@ module Tmuxinator
 
         projects = Dir.glob("#{directory}/**/*.{yml,yaml}").sort
         projects.detect do |project|
-          File.file?(project) && File.basename(project, ".*") == name
+          !File.directory?(project) && File.basename(project, ".*") == name
         end
       end
     end

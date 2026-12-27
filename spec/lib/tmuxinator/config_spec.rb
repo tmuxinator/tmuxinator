@@ -403,7 +403,7 @@ describe Tmuxinator::Config do
 
   describe "#exist?" do
     before do
-      allow(File).to receive_messages(file?: true)
+      allow(File).to receive_messages(exist?: true, directory?: false)
       allow(described_class).to receive_messages(project: "")
     end
 
@@ -412,7 +412,7 @@ describe Tmuxinator::Config do
     end
 
     it "is false when the project path is a directory" do
-      allow(File).to receive(:file?).and_return(false)
+      allow(File).to receive(:directory?).and_return(true)
 
       expect(described_class.exist?(name: "test")).to be_falsey
     end
