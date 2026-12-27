@@ -96,7 +96,8 @@ module Tmuxinator
         sessions = Config.active_sessions
         named = Config.configs(active: true, stored_names: true)
         pairs = named.map do |config|
-          [config, plain_session_name(config) || listed_session(config, sessions)]
+          name = plain_session_name(config)
+          [config, name || listed_session(config, sessions)]
         end
         unless sessions.empty?
           (Config.config_file_basenames.uniq - named).each do |config|
