@@ -333,6 +333,13 @@ describe Tmuxinator::Cli do
       expect(session(scripts.fetch(0), :start)).to eq "foo"
     end
 
+    it "shows start help for '.' through bootstrap" do
+      expect(Tmuxinator::Config).not_to receive(:validate)
+      out, err = run(".", "--help")
+      expect(out).to include("start [PROJECT] [ARGS]")
+      expect(err).to eq ""
+    end
+
     it "stops and debugs the local project for '.'" do
       expect(acted_on(:stop, "stop", ".")).to eq "localp"
       expect(acted_on(:start, "debug", ".")).to eq "localp"
@@ -743,12 +750,25 @@ describe Tmuxinator::Cli do
       it_should_behave_like :local_project
     end
 
-    context "when the command used is '.'" do
+    context "when Thor dispatches '.' directly" do
       before do
         ARGV.replace ["."]
       end
       it_should_behave_like :local_project
     end
+
+    [["demo", "--unknown", "word", "--help"], ["--help", "--unknown"]].
+      each do |args|
+        it "shows local help without loading the template for #{args}" do
+          expect(Tmuxinator::Config).not_to receive(:validate)
+          expect(Kernel).not_to receive(:exec)
+          out, err = capture_io do
+            expect { cli.bootstrap(["local", *args]) }.not_to raise_error
+          end
+          expect(out).to include("local [ARGS]")
+          expect(err).to eq ""
+        end
+      end
 
     include_examples :unsupported_version_message, :local
   end
