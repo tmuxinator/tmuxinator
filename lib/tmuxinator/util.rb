@@ -33,8 +33,8 @@ module Tmuxinator
       $stderr.write(error) unless error.empty?
       output
     ensure
-      out_file.close! if out_file
-      err_file.close! if err_file
+      out_file&.close!
+      err_file&.close!
     end
 
     # Whether +client+ is from 3.2 to 3.5a and talks to a server older than 3.2
@@ -55,7 +55,7 @@ module Tmuxinator
       system("#{command} > #{file.path.shellescape} 2> /dev/null")
       File.read(file.path)
     ensure
-      file.close! if file
+      file&.close!
     end
     private_class_method :probe
 
