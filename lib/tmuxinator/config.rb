@@ -9,13 +9,13 @@ module Tmuxinator
 
     class << self
       # The directory (created if needed) in which to store new projects
-      def directory
+      def directory(create: true)
         return environment if environment?
         return xdg if xdg?
         return home if home?
 
         # No project directory specified or existent, default to XDG:
-        FileUtils::mkdir_p(xdg)
+        FileUtils::mkdir_p(xdg) if create
         xdg
       end
 
@@ -89,10 +89,8 @@ module Tmuxinator
         return File.exist?(path) if path
         return false unless name
 
-        # Without a directory for it, do not look for the default path, as that
-        # would create one
         !global_project(name).nil? ||
-          (directories.any? && File.exist?(default_project(name)))
+          File.exist?(default_project(name, create: false))
       end
 
       def local?
@@ -110,8 +108,8 @@ module Tmuxinator
         LOCAL_DEFAULTS.detect { |f| File.exist?(f) }
       end
 
-      def default_project(name)
-        "#{directory}/#{name}.yml"
+      def default_project(name, create: true)
+        "#{directory(create: create)}/#{name}.yml"
       end
 
       # Pathname of the given project. Never the local project file, which only
