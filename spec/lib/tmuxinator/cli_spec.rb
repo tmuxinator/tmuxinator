@@ -617,6 +617,15 @@ describe Tmuxinator::Cli do
         out, _err = capture_io { cli.start }
         expect(out).to include "DEPRECATION"
       end
+
+      context "with a wemux project" do
+        let(:project) { FactoryBot.build(:wemux_project) }
+
+        it "prints the wemux deprecation" do
+          out, _err = capture_io { cli.start }
+          expect(out).to include "wemux support will be removed"
+        end
+      end
     end
 
     include_examples :unsupported_version_message, :start, :foo
