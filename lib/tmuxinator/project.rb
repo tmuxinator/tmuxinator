@@ -675,7 +675,7 @@ module Tmuxinator
     end
 
     def window_options
-      yaml["windows"].map(&:values).flatten
+      window_definitions.map(&:values).flatten
     end
 
     def parsed_parameters(parameters)
