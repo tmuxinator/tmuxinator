@@ -110,7 +110,7 @@ cd <%= root || "." %>
   if [ -z "$TMUX" ]; then
     <%= tmux %> -u attach-session -t <%= tmux_session_argument %>
   else
-    <%= tmux %> -u switch-client -t <%= tmux_session_argument %>
+    <%= tmux_attach_inside_command %>
   fi
 <%- end -%>
 

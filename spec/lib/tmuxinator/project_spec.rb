@@ -976,7 +976,7 @@ describe Tmuxinator::Project do
         { "name" => "x", "windows" => [{ "editor" => "vim" }] }
       ).render
 
-      expect(script).not_to include("display-message")
+      expect(script).not_to include("list-panes")
     end
 
     context "tmux before 1.8, which has no session IDs" do
@@ -1279,6 +1279,47 @@ describe Tmuxinator::Project do
       it "joins array using ;" do
         expect(pre).to eq("mysql.server start; memcached -d")
       end
+    end
+  end
+
+  describe "#tmux_attach_inside_command" do
+    before { allow(Tmuxinator::Config).to receive_messages(version: 3.8) }
+
+    it "compares the client's socket with the project server's socket" do
+      command = project.tmux_attach_inside_command
+
+      expect(command).to include(
+        "tmux -f ~/.tmux.mac.conf -L foo display-message -p " \
+        "'\#{socket_path}' 2>/dev/null"
+      )
+      expect(command).to include('[ "$tmux_socket" != "${TMUX%%,*}" ]')
+    end
+
+    it "switches the current client when the project uses its server" do
+      command = project.tmux_attach_inside_command
+
+      expect(command).to include(
+        "else tmux -f ~/.tmux.mac.conf -L foo -u switch-client -t sample; fi"
+      )
+    end
+
+    it "says how to attach when the session is on another server" do
+      hint = project.tmux_attach_inside_command.shellsplit.join(" ")
+
+      expect(hint).to include("started on another tmux server")
+      expect(hint).to include(
+        "TMUX= tmux -f ~/.tmux.mac.conf -L foo attach-session -t sample"
+      )
+    end
+
+    it "is the branch the script runs inside tmux" do
+      rendered = project.render
+
+      expect(rendered).to include(
+        "if [ -z \"$TMUX\" ]; then\n" \
+        "    tmux -f ~/.tmux.mac.conf -L foo -u attach-session -t sample\n" \
+        "  else\n    #{project.tmux_attach_inside_command}\n  fi"
+      )
     end
   end
 
