@@ -996,6 +996,7 @@ describe Tmuxinator::Cli do
           capture_io { cli.start }
           expect(file.string).to_not be_empty
         end
+      end
 
       context "file exists" do
         let(:project_path) { Tmuxinator::Config.project(name).to_s }
