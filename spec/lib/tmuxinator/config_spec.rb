@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "spec_helper"
+require "tmpdir"
 
 describe Tmuxinator::Config do
   let(:fixtures_dir) { File.expand_path("../../fixtures", __dir__) }
@@ -402,12 +403,18 @@ describe Tmuxinator::Config do
 
   describe "#exist?" do
     before do
-      allow(File).to receive_messages(exist?: true)
+      allow(File).to receive_messages(file?: true)
       allow(described_class).to receive_messages(project: "")
     end
 
     it "checks if the given project exists" do
       expect(described_class.exist?(name: "test")).to be_truthy
+    end
+
+    it "is false when the project path is a directory" do
+      allow(File).to receive(:file?).and_return(false)
+
+      expect(described_class.exist?(name: "test")).to be_falsey
     end
   end
 
@@ -444,6 +451,35 @@ describe Tmuxinator::Config do
     context "with duplicate project files" do
       it "is the first .yml file found" do
         expect(described_class.global_project("local-dup")).to eq first_dup
+      end
+    end
+
+    context "with a directory named like a project file" do
+      around do |example|
+        Dir.mktmpdir do |dir|
+          FileUtils.mkdir_p("#{dir}/dir.yml")
+          FileUtils.mkdir_p("#{dir}/nested/dir.yaml")
+          @dir = dir
+          example.run
+        end
+      end
+
+      before do
+        allow(described_class).to receive_messages(
+          environment?: true, environment: @dir, xdg: @dir, home: @dir
+        )
+      end
+
+      it "is not taken for a project" do
+        expect(described_class.global_project("dir")).to be_nil
+      end
+
+      it "is not listed among the configs" do
+        expect(described_class.configs).to eq([])
+      end
+
+      it "is not an existing project" do
+        expect(described_class.exist?(name: "dir")).to be false
       end
     end
   end
