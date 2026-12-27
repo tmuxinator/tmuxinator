@@ -213,7 +213,7 @@ describe Tmuxinator::Cli do
                                                     home: "#{tmpdir}/home",
                                                     version: 3.5)
       allow(Tmuxinator::TmuxVersion).to receive_messages(supported?: true)
-      allow(Kernel).to receive(:exec) { |script| scripts << script }
+      allow(Kernel).to receive(:exec) { |*args| scripts << args.last }
       session_running(false)
     end
 
@@ -586,6 +586,30 @@ describe Tmuxinator::Cli do
         expect(Kernel).to receive(:exec)
         capture_io { cli.start }
       end
+
+      it "runs the script with the user's shell" do
+        allow(ENV).to receive(:[]).and_call_original
+        allow(ENV).to receive(:[]).with("SHELL").and_return("/usr/bin/zsh")
+
+        expect(Kernel).to receive(:exec) do |shell, flag, script|
+          expect(shell).to eq "/usr/bin/zsh"
+          expect(flag).to eq "-c"
+          expect(script).to start_with("#!/usr/bin/zsh")
+        end
+        capture_io { cli.start }
+      end
+
+      it "falls back to bash when SHELL is not set" do
+        allow(ENV).to receive(:[]).and_call_original
+        allow(ENV).to receive(:[]).with("SHELL").and_return(nil)
+
+        expect(Kernel).to receive(:exec) do |shell, flag, script|
+          expect(shell).to eq "/bin/bash"
+          expect(flag).to eq "-c"
+          expect(script).to start_with("#!/bin/bash")
+        end
+        capture_io { cli.start }
+      end
     end
 
     context "with an invalid window command" do
@@ -655,6 +679,19 @@ describe Tmuxinator::Cli do
         out, err = capture_io { cli.start }
         expect(err).to eq ""
         expect(out).to eq ""
+      end
+
+      it "runs the stop script with the user's shell" do
+        ARGV.replace(["stop", "foo"])
+        allow(ENV).to receive(:[]).and_call_original
+        allow(ENV).to receive(:[]).with("SHELL").and_return("/usr/bin/zsh")
+
+        expect(Kernel).to receive(:exec) do |shell, flag, script|
+          expect(shell).to eq "/usr/bin/zsh"
+          expect(flag).to eq "-c"
+          expect(script).to start_with("#!/usr/bin/zsh")
+        end
+        capture_io { cli.start }
       end
     end
 

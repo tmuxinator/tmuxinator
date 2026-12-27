@@ -317,13 +317,22 @@ module Tmuxinator
           show_continuation_prompt
         end
 
-        Kernel.exec(project_script(project))
+        exec_script(project_script(project))
       end
 
       def project_script(project)
         project.render
       rescue StandardError => e
         exit! e.message
+      end
+
+      # Kernel.exec runs a multi-line String with /bin/sh, which ignores the
+      # script's shebang. Pass the rendered script to the user's shell instead
+      # so project hooks run in $SHELL.
+      def exec_script(script)
+        shell = ENV["SHELL"]
+        shell = "/bin/bash" if shell.nil? || shell.empty?
+        Kernel.exec(shell, "-c", script)
       end
 
       def version_warning?(suppress_flag)
@@ -342,7 +351,7 @@ module Tmuxinator
       end
 
       def kill_project(project)
-        Kernel.exec(project.kill)
+        exec_script(project.kill)
       end
 
       # A "key=value" setting for the local project, given in place of a name
