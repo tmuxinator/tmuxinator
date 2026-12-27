@@ -1,0 +1,1 @@
+- Show local project help when the command also contains unknown options

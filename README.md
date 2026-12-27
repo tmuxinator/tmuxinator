@@ -379,6 +379,7 @@ root: ~/<%= @settings["workspace"] %>
 For a local project, omit the project name and use `tmuxinator local`.
 For example, `tmuxinator local foo env=dev` sets `@args[0]` to `"foo"` and
 `@settings["env"]` to `"dev"` in `./.tmuxinator.yml`.
+To pass a literal `true` or `false` to the project, put it before `--suppress-tmux-version-warning`.
 
 ## Project files are code
 

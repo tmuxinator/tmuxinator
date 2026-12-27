@@ -467,7 +467,7 @@ module Tmuxinator
 
     def local(*args)
       if options[:help]
-        invoke :help, ["local"]
+        help("local")
         return
       end
 
