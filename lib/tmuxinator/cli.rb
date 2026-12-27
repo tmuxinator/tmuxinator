@@ -526,6 +526,10 @@ module Tmuxinator
       existing_config_path = Tmuxinator::Config.project(existing)
       new_config_path = Tmuxinator::Config.project(new)
 
+      # copy_file would truncate the file before reading it
+      exit!("Can't copy #{existing} to #{new}, they are the same file!") \
+        if File.identical?(existing_config_path, new_config_path)
+
       new_exists = Tmuxinator::Config.exist?(name: new)
       question = "#{new} already exists, would you like to overwrite it?"
       if !new_exists || yes?(question, :red)

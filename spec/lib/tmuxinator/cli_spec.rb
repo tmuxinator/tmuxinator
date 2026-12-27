@@ -1419,6 +1419,35 @@ describe Tmuxinator::Cli do
         expect { capture_io { cli.start } }.to raise_error SystemExit
       end
     end
+
+    context "both names refer to the same file" do
+      let(:contents) { "name: foo\nwindows:\n  - editor: vim\n" }
+
+      around do |example|
+        Dir.mktmpdir do |dir|
+          @foo = File.join(dir, "foo.yml")
+          @bar = File.join(dir, "bar.yml")
+          File.write(@foo, contents)
+          File.symlink(@foo, @bar)
+          example.run
+        end
+      end
+
+      before do
+        allow(Tmuxinator::Config).to receive(:project).with("foo") { @foo }
+        allow(Tmuxinator::Config).to receive(:project).with("bar") { @bar }
+        allow(Thor::LineEditor).to receive_messages(readline: "y")
+        allow(Kernel).to receive(:system)
+      end
+
+      ["foo", "bar"].each do |new|
+        it "keeps the contents when copying foo to #{new}" do
+          ARGV.replace(["copy", "foo", new])
+          expect { capture_io { cli.start } }.to raise_error SystemExit
+          expect(File.read(@foo)).to eq contents
+        end
+      end
+    end
   end
 
   describe "#debug" do
