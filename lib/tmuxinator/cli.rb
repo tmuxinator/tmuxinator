@@ -273,7 +273,7 @@ module Tmuxinator
         if File.exist?(path)
           path
         else
-          generate_project_file(name, path)
+          generate_project_file(name, path, local: local)
         end
       end
 
@@ -285,7 +285,7 @@ module Tmuxinator
         end
       end
 
-      def generate_project_file(name, path)
+      def generate_project_file(name, path, local: false)
         config = Tmuxinator::Config.default_or_sample
         erb = Tmuxinator::Project.render_template(config, binding)
         File.open(path, "w") { |f| f.write(erb) }
@@ -317,7 +317,13 @@ module Tmuxinator
           show_continuation_prompt
         end
 
-        Kernel.exec(project.render)
+        Kernel.exec(project_script(project))
+      end
+
+      def project_script(project)
+        project.render
+      rescue StandardError => e
+        exit! e.message
       end
 
       def version_warning?(suppress_flag)
@@ -442,31 +448,41 @@ module Tmuxinator
                               aliases: "-y",
                               desc: "Skip confirmation"
     def stop_all
-      # We only need to stop active projects
-      configs = Tmuxinator::Config.configs(active: true)
+      # Only the names are read here, so that a project that is not running
+      # is not loaded before the confirmation prompt
+      projects = Project.active
 
       unless options[:noconfirm]
         say "Stop all active projects:\n\n", :yellow
-        say configs.join("\n")
+        say projects.map(&:last).join("\n")
         say "\n"
 
         return unless yes?("Are you sure? (n/y)")
       end
 
-      Project.stop_all
+      Project.stop_all(projects.map(&:first))
     end
 
-    desc "local", COMMANDS[:local]
+    desc "local [ARGS]", COMMANDS[:local]
     map "." => :local
     method_option "suppress-tmux-version-warning",
+                  type: :boolean,
                   desc: "Don't show a warning for unsupported tmux versions"
+    method_option :help, type: :boolean,
+                         aliases: "-h",
+                         desc: "Display usage information"
 
-    def local
+    def local(*args)
+      if options[:help]
+        help("local")
+        return
+      end
+
       show_version_warning if version_warning?(
         options["suppress-tmux-version-warning"]
       )
 
-      render_project(create_project(attach: options[:attach]))
+      render_project(create_project(attach: options[:attach], args: args))
     end
 
     desc "debug [PROJECT] [ARGS]", COMMANDS[:debug]
@@ -495,7 +511,7 @@ module Tmuxinator
 
       project = create_project(params)
 
-      say project.render
+      say project_script(project)
     end
 
     desc "copy [EXISTING] [NEW]", COMMANDS[:copy]
@@ -516,6 +532,10 @@ module Tmuxinator
 
       existing_config_path = Tmuxinator::Config.project(existing)
       new_config_path = Tmuxinator::Config.project(new)
+
+      # copy_file would truncate the file before reading it
+      exit!("Can't copy #{existing} to #{new}, they are the same file!") \
+        if File.identical?(existing_config_path, new_config_path)
 
       new_exists = Tmuxinator::Config.exist?(name: new)
       question = "#{new} already exists, would you like to overwrite it?"

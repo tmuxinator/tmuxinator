@@ -4,7 +4,7 @@ module Tmuxinator
   class Window
     include Tmuxinator::Util
 
-    attr_reader :commands, :index, :name, :panes, :project
+    attr_reader :index, :name, :project
 
     def initialize(window_yaml, index, project)
       @raw_name = window_yaml.keys.first&.to_s
@@ -12,8 +12,10 @@ module Tmuxinator
       @yaml = window_yaml.values.first
       @project = project
       @index = index
-      @commands = build_commands(tmux_window_command_prefix, @yaml)
-      @panes = build_panes(yaml["panes"]) || []
+    end
+
+    def panes
+      @panes ||= build_panes(yaml["panes"]) || []
     end
 
     def _hashed?
@@ -71,6 +73,10 @@ module Tmuxinator
         validate_commands(commands)
         Tmuxinator::Pane.new(index, project, self, *commands, title: title)
       end.flatten
+    end
+
+    def commands
+      @commands ||= build_commands(tmux_window_command_prefix, @yaml)
     end
 
     def build_commands(_prefix, command_yml)

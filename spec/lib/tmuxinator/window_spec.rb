@@ -340,7 +340,7 @@ describe Tmuxinator::Window do
 
     it "suggests quoting a mapping in a window command list" do
       yaml["editor"] = [{ "echo a" => "b" }]
-      expect { window }.to raise_error(RuntimeError, /editor.*quote the command/i)
+      expect { window.commands }.to raise_error(RuntimeError, /editor.*quote the command/i)
     end
 
     it "rejects a mapping inside a named pane's command list" do
@@ -352,8 +352,8 @@ describe Tmuxinator::Window do
       let(:window_name) { "café O'R" }
       let(:panes) { [{ "run" => [{}] }] }
 
-      it "reports the original window name during project loading" do
-        expect { window }.to raise_error(RuntimeError, /Window café O'R: expected a command/)
+      it "reports the original window name when building panes" do
+        expect { window.panes }.to raise_error(RuntimeError, /Window café O'R: expected a command/)
       end
     end
 

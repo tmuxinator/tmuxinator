@@ -318,6 +318,19 @@ describe Tmuxinator::Cli do
       end
     end
 
+    it "stops a project with an invalid pane command" do
+      File.write(local_file, <<~YAML)
+        name: localp
+        windows:
+          - w:
+              panes:
+                - run:
+                    - echo a: b
+      YAML
+
+      expect(acted_on(:stop, "stop", ".")).to eq "localp"
+    end
+
     [["."], [".", "env=1"], [".", "foo"], ["start", "."], ["s", "."]].
       each do |argv|
         it "starts the local project for #{argv}" do
@@ -331,6 +344,13 @@ describe Tmuxinator::Cli do
       File.write(local_file, "name: <%= @args.first %>\nwindows:\n  - one:\n")
       run(".", "foo")
       expect(session(scripts.fetch(0), :start)).to eq "foo"
+    end
+
+    it "shows start help for '.' through bootstrap" do
+      expect(Tmuxinator::Config).not_to receive(:validate)
+      out, err = run(".", "--help")
+      expect(out).to include("start [PROJECT] [ARGS]")
+      expect(err).to eq ""
     end
 
     it "stops and debugs the local project for '.'" do
@@ -389,6 +409,18 @@ describe Tmuxinator::Cli do
         File.write(local_file, "name: [")
         expect(error("stop", "localp")).to start_with "Failed to parse"
       end
+    end
+
+    it "leaves the destination alone when the project to copy is a directory" do
+      FileUtils.rm_rf("#{tmpdir}/configs")
+      FileUtils.mkdir_p("#{configs}/a.yml")
+      contents = "name: b\nwindows:\n  - one:\n"
+      File.write("#{configs}/b.yml", contents)
+      allow(FileUtils).to receive(:copy_file).and_call_original
+      allow(Thor::LineEditor).to receive_messages(readline: "y")
+
+      expect(error("copy", "a", "b")).to eq "Project a doesn't exist!\n"
+      expect(File.read("#{configs}/b.yml")).to eq contents
     end
 
     describe "without a directory for projects" do
@@ -569,6 +601,18 @@ describe Tmuxinator::Cli do
       end
     end
 
+    context "with an invalid window command" do
+      it "prints the error and exits" do
+        project.yaml["windows"] = [{ "w" => [{ "echo a" => "b" }] }]
+        message = "Window w: expected a command, not a YAML mapping or list. " \
+                  "Quote the command.\n"
+
+        expect(Kernel).not_to receive(:exec)
+        expect { cli.start }.to raise_error(SystemExit).
+          and output(message).to_stdout
+      end
+    end
+
     context "with --help flag" do
       it "shows help instead of starting project" do
         ARGV.replace(["start", "--help"])
@@ -597,6 +641,15 @@ describe Tmuxinator::Cli do
       it "prints the deprecations" do
         out, _err = capture_io { cli.start }
         expect(out).to include "DEPRECATION"
+      end
+
+      context "with a wemux project" do
+        let(:project) { FactoryBot.build(:wemux_project) }
+
+        it "prints the wemux deprecation" do
+          out, _err = capture_io { cli.start }
+          expect(out).to include "wemux support will be removed"
+        end
       end
     end
 
@@ -694,6 +747,19 @@ describe Tmuxinator::Cli do
       expect(err).to eq ""
       expect(out).to eq ""
     end
+
+    it "lists the running sessions at the confirmation prompt" do
+      allow(Tmuxinator::Project).to receive(:active).
+        and_return([["renamed", "api"], ["web", "web"]])
+      allow(cli).to receive(:yes?).and_return(false)
+      expect(Tmuxinator::Project).not_to receive(:stop_all)
+      ARGV.replace(["stop-all"])
+
+      out, _err = capture_io { cli.start }
+
+      expect(out).to include("api")
+      expect(out.scan("web").size).to eq 1
+    end
   end
 
   describe "#local" do
@@ -710,6 +776,30 @@ describe Tmuxinator::Cli do
         expect(err).to eq ""
         expect(out).to eq ""
       end
+
+      %w[--help -h].each do |flag|
+        it "shows help without loading the local project for #{flag}" do
+          ARGV << flag
+          expect(Tmuxinator::Config).not_to receive(:validate)
+          expect(Kernel).not_to receive(:exec)
+          out, _err = capture_io { cli.start }
+          expect(out).to include("local [ARGS]")
+        end
+      end
+
+      it "keeps the first argument after the version warning flag" do
+        ARGV.push("--suppress-tmux-version-warning", "demo", "env=dev")
+        expect(Tmuxinator::Config).to receive(:validate).
+          with(hash_including(args: ["demo", "env=dev"]))
+        capture_io { cli.start }
+      end
+
+      it "passes positional arguments and settings to the local project" do
+        ARGV.push("demo", "env=dev")
+        expect(Tmuxinator::Config).to receive(:validate).
+          with(hash_including(name: nil, args: ["demo", "env=dev"]))
+        expect { capture_io { cli.start } }.not_to raise_error
+      end
     end
 
     context "when the command used is 'local'" do
@@ -719,12 +809,25 @@ describe Tmuxinator::Cli do
       it_should_behave_like :local_project
     end
 
-    context "when the command used is '.'" do
+    context "when Thor dispatches '.' directly" do
       before do
         ARGV.replace ["."]
       end
       it_should_behave_like :local_project
     end
+
+    [["demo", "--unknown", "word", "--help"], ["--help", "--unknown"]].
+      each do |args|
+        it "shows local help without loading the template for #{args}" do
+          expect(Tmuxinator::Config).not_to receive(:validate)
+          expect(Kernel).not_to receive(:exec)
+          out, err = capture_io do
+            expect { cli.bootstrap(["local", *args]) }.not_to raise_error
+          end
+          expect(out).to include("local [ARGS]")
+          expect(err).to eq ""
+        end
+      end
 
     include_examples :unsupported_version_message, :local
   end
@@ -973,6 +1076,12 @@ describe Tmuxinator::Cli do
         it "creates a new tmuxinator project file" do
           capture_io { cli.start }
           expect(file.string).to_not be_empty
+        end
+
+        it "sets the project root to the current directory" do
+          capture_io { cli.start }
+          expect(file.string).to include("\nroot: .\n")
+          expect(file.string).to_not include("root: ~/")
         end
       end
 
@@ -1393,6 +1502,35 @@ describe Tmuxinator::Cli do
 
       it "exit with error code" do
         expect { capture_io { cli.start } }.to raise_error SystemExit
+      end
+    end
+
+    context "both names refer to the same file" do
+      let(:contents) { "name: foo\nwindows:\n  - editor: vim\n" }
+
+      around do |example|
+        Dir.mktmpdir do |dir|
+          @foo = File.join(dir, "foo.yml")
+          @bar = File.join(dir, "bar.yml")
+          File.write(@foo, contents)
+          File.symlink(@foo, @bar)
+          example.run
+        end
+      end
+
+      before do
+        allow(Tmuxinator::Config).to receive(:project).with("foo") { @foo }
+        allow(Tmuxinator::Config).to receive(:project).with("bar") { @bar }
+        allow(Thor::LineEditor).to receive_messages(readline: "y")
+        allow(Kernel).to receive(:system)
+      end
+
+      ["foo", "bar"].each do |new|
+        it "keeps the contents when copying foo to #{new}" do
+          ARGV.replace(["copy", "foo", new])
+          expect { capture_io { cli.start } }.to raise_error SystemExit
+          expect(File.read(@foo)).to eq contents
+        end
       end
     end
   end

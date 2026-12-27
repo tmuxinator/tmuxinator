@@ -35,6 +35,11 @@ module Tmuxinator
     DEPRECATION: The `post` option has been replaced by project hooks (`on_project_stop` and
     `on_project_exit`) and will be removed in a future release.
     M
+    WEMUX_DEP_MSG = <<-M
+    DEPRECATION: wemux support will be removed in a future major release, as
+    wemux is no longer maintained. If you use it, please tell us at
+    https://github.com/tmuxinator/tmuxinator/discussions/1057
+    M
 
     # What tells a pane and its session from those of any other tmux server:
     # the session's ID and when it was created, the server's pid (tmux 2.1+)
@@ -86,21 +91,76 @@ module Tmuxinator
         Hash[settings]
       end
 
+      # Pairs of project file name and session name for the projects that have
+      # a running session. Files named like a running session come first, as
+      # in Config.configs. The other files are only read for the name they
+      # give, and only if they have no ERB, so that a project that is not
+      # running is not run before the confirmation prompt. A session is listed
+      # once, for the first file of it in this order.
       def active
-        Tmuxinator::Config.configs(active: true).
-          map { |config| Config.validate(name: config) }
+        sessions = Config.active_sessions
+        named = Config.configs(active: true, stored_names: true)
+        pairs = named.map do |config|
+          name = plain_session_name(config)
+          [config, name || listed_session(config, sessions)]
+        end
+        unless sessions.empty?
+          (Config.config_file_basenames.uniq - named).each do |config|
+            session = plain_session_name(config)
+            pairs << [config, session] if session && sessions.include?(session)
+          end
+        end
+        pairs.select { |_, session| sessions.include?(session) }.uniq(&:last)
       end
 
-      def stop_all
-        active.
+      def stop_all(configs = active.map(&:first))
+        configs.
+          map { |config| loaded_project(config) }.
+          compact.
           sort_by { |project| current?(project) ? 1 : 0 }.
           each { |project| Kernel.system(project.kill) }
       end
 
       private
 
+      def loaded_project(config)
+        Config.validate(name: config)
+      rescue StandardError => e
+        warn "Skipping #{config}: #{e.message}"
+      end
+
       def current?(project)
         project.stored_session_name == current_session_name
+      end
+
+      # The running session that a file named like one belongs to
+      def listed_session(config, sessions)
+        stored = SessionName.stored(SessionName.rewrite(config)) do
+          Config.version
+        end
+        sessions.detect { |session| [config, stored].include?(session) }
+      end
+
+      # The session that a project file names itself, read from the file
+      # alone. A file with ERB is not rendered here, as that would run its
+      # code; a project whose name differs from its file name and that uses
+      # ERB is left to `tmuxinator stop <project>`.
+      def plain_session_name(config)
+        path = Config.project(config)
+        return unless path && File.file?(path)
+
+        content = File.read(path)
+        return if content.include?("<%")
+
+        yaml = YAML.safe_load(content, aliases: true)
+        return unless yaml.is_a?(Hash)
+
+        name = yaml["project_name"] || yaml["name"]
+        return if name.nil? || name.to_s.strip.empty?
+
+        SessionName.stored(SessionName.rewrite(name.to_s)) { Config.version }
+      rescue SyntaxError, StandardError
+        nil
       end
     end
 
@@ -417,7 +477,8 @@ module Tmuxinator
         cli_args?,
         legacy_synchronize?,
         pre?,
-        post?
+        post?,
+        wemux?
       ]
     end
 
@@ -428,7 +489,8 @@ module Tmuxinator
         CLIARGS_DEP_MSG,
         SYNC_DEP_MSG,
         PRE_DEP_MSG,
-        POST_DEP_MSG
+        POST_DEP_MSG,
+        WEMUX_DEP_MSG
       ]
     end
 
@@ -675,7 +737,7 @@ module Tmuxinator
     end
 
     def window_options
-      yaml["windows"].map(&:values).flatten
+      window_definitions.map(&:values).flatten
     end
 
     def parsed_parameters(parameters)

@@ -288,6 +288,40 @@ windows:
 
 `focused_pane` selects the active pane within that window when the window is configured. The top-level `startup_window` and `startup_pane` options still control which window and pane are finally selected when tmuxinator finishes starting the project.
 
+## Project hooks
+
+Project hooks are shell commands that tmuxinator runs around the lifecycle of
+a project. They are not tmux hooks and only run when tmuxinator acts on the
+project:
+
+- `on_project_start` runs on every `tmuxinator start`.
+- `on_project_first_start` runs when `tmuxinator start` creates the project's
+  windows, in a new session or with `--append`.
+- `on_project_restart` runs when `tmuxinator start` finds an existing session.
+- `on_project_exit` runs at the end of the start script. Outside tmux, that is
+  after you detach or the session ends. With `--no-attach`, `attach: false` or
+  `--append`, or from inside tmux, it runs right after startup.
+- `on_project_stop` runs on `tmuxinator stop` and `tmuxinator stop-all`, if the
+  session is running.
+
+`tmuxinator local` runs the same hooks as `tmuxinator start`.
+
+The `pre_window` option is different: tmuxinator sends it to each pane it
+configures while starting the project. It does not apply to panes or windows
+you create later with tmux (for example with `tmux split-window` or
+`tmux new-window`).
+
+To do the same for panes and windows you add to one session, run these in a
+shell inside that session after it has started (tmux 2.4 or later). The keys go
+to whatever runs in the new pane:
+
+```sh
+tmux set-hook after-split-window 'send-keys "rbenv shell 2.0.0-p247" C-m'
+tmux set-hook after-new-window 'send-keys "rbenv shell 2.0.0-p247" C-m'
+```
+
+See the tmux manual for the available hooks and their scope.
+
 ## Interpreter Managers & Environment Variables
 
 To use tmuxinator with rbenv, RVM, NVM etc, use the `pre_window` option.
@@ -344,6 +378,14 @@ Project files support [ERB](https://en.wikipedia.org/wiki/ERuby#erb) for reusabi
 root: <%= ENV["MY_CUSTOM_DIR"] %>
 ```
 
+In a local `.tmuxinator.yml`, you can name the project after the current directory, so the same file can be copied to several directories without editing it:
+
+```yaml
+# ./.tmuxinator.yml
+
+name: "<%= File.basename(Dir.pwd) %>"
+```
+
 You can also pass arguments to your projects, and access them with ERB. Simple arguments are available in an array named `@args`.
 
 Eg:
@@ -375,6 +417,10 @@ root: ~/<%= @settings["workspace"] %>
 
 ...
 ```
+
+For a local project, omit the project name and use `tmuxinator local`.
+For example, `tmuxinator local foo env=dev` sets `@args[0]` to `"foo"` and
+`@settings["env"]` to `"dev"` in `./.tmuxinator.yml`.
 
 ## Project files are code
 
