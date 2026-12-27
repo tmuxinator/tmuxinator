@@ -70,6 +70,17 @@ describe Tmuxinator::Project do
     end
   end
 
+  describe "#kill" do
+    it "stops a project with an invalid window command" do
+      project = described_class.new(
+        "name" => "sample", "windows" => [{ "w" => [{ "echo a" => "b" }] }]
+      )
+      allow(project).to receive_messages(tmux_has_session?: true)
+
+      expect(project.validate!.kill).to include("kill-session")
+    end
+  end
+
   describe "#render" do
     it "renders the tmux config" do
       expect(project.render).to_not be_empty

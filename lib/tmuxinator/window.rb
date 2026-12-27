@@ -4,7 +4,7 @@ module Tmuxinator
   class Window
     include Tmuxinator::Util
 
-    attr_reader :commands, :index, :name, :project
+    attr_reader :index, :name, :project
 
     def initialize(window_yaml, index, project)
       first_key = window_yaml.keys.first
@@ -15,7 +15,6 @@ module Tmuxinator
       @yaml = window_yaml.values.first
       @project = project
       @index = index
-      @commands = build_commands(tmux_window_command_prefix, @yaml)
     end
 
     def panes
@@ -75,6 +74,10 @@ module Tmuxinator
 
         Tmuxinator::Pane.new(index, project, self, *commands, title: title)
       end.flatten
+    end
+
+    def commands
+      @commands ||= build_commands(tmux_window_command_prefix, @yaml)
     end
 
     def build_commands(_prefix, command_yml)
