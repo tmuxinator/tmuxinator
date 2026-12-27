@@ -472,7 +472,12 @@ module Tmuxinator
       # --append uses the options of the current session's server, and leaves
       # the project's server alone until the script has checked it
       command = append_by_id? ? "tmux" : tmux
+      # All global options come first, for tmux_new_session_size: before 2.9,
+      # asking for "default-size" by name is an error. The indexes are asked
+      # for last, so that they win.
       "#{command} start-server\\; " \
+        "show-option -g\\; " \
+        "show-window-option -g\\; " \
         "show-option -g base-index\\; " \
         "show-window-option -g pane-base-index\\;"
     end
@@ -484,17 +489,22 @@ module Tmuxinator
       "#{tmux} new-session -d -s #{tmux_new_session_name} #{window}"
     end
 
-    # Whether the script gives "new-session" the size of the terminal. Before
-    # 2.6, tmux applies layouts again when the size changes. Appending makes no
-    # session.
-    def size_new_session?
-      !append? && tmux_version >= 2.6
-    end
+    # The size arguments for "new-session", or nil to leave the size to tmux.
+    # A detached session is 80x24, and tmux 2.6 and later stretch a layout
+    # applied at that size on attach, so use the size of the terminal. Inside
+    # tmux, the terminal is a pane, which may be smaller than the client.
+    def tmux_new_session_size
+      return if append? || !ENV["TMUX"].to_s.empty?
+      return if tmux_version.to_f < 2.6
 
-    # tmux 2.9 and later also store the size given to "new-session" as the
-    # session's "default-size"
-    def sets_default_size?
-      tmux_version >= 2.9
+      rows, cols = terminal_size
+      return unless rows.to_i.positive? && cols.to_i.positive?
+      return unless (status_rows = status_line_rows)
+
+      rows -= status_rows
+      return unless rows > 24 || cols > 80
+
+      " -x #{[cols, 80].max} -y #{[rows, 24].max}"
     end
 
     # A script line that stops --append unless the project's tmux command
@@ -551,6 +561,25 @@ module Tmuxinator
     end
 
     private
+
+    # The rows and columns of the controlling terminal, if there is one
+    def terminal_size
+      IO.console&.winsize
+    rescue IOError, SystemCallError
+      nil
+    end
+
+    # The rows of the status line, or nil to leave the size to tmux: when its
+    # options are unknown, or the user has chosen how windows are sized
+    def status_line_rows
+      status, default_size, window_size =
+        tmux_config.values_at("status", "default-size", "window-size")
+      return if status.nil? || window_size == "manual"
+      # tmux 2.9 quotes the value
+      return if default_size && default_size.delete('"') != "80x24"
+
+      status == "off" ? 0 : [status.to_i, 1].max
+    end
 
     # In append mode the name comes from tmux, so it is already as tmux has it
     def stored_form(session, listed: true)

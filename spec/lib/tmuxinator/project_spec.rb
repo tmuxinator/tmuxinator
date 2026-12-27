@@ -895,7 +895,7 @@ describe Tmuxinator::Project do
         { "name" => "x", "windows" => [{ "editor" => "vim" }] }
       ).render
 
-      expect(script).not_to include("list-panes")
+      expect(script).not_to include("display-message")
     end
 
     context "tmux before 1.8, which has no session IDs" do
