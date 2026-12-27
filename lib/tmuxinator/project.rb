@@ -484,6 +484,19 @@ module Tmuxinator
       "#{tmux} new-session -d -s #{tmux_new_session_name} #{window}"
     end
 
+    # Whether the script gives "new-session" the size of the terminal. Before
+    # 2.6, tmux applies layouts again when the size changes. Appending makes no
+    # session.
+    def size_new_session?
+      !append? && tmux_version >= 2.6
+    end
+
+    # tmux 2.9 and later also store the size given to "new-session" as the
+    # session's "default-size"
+    def sets_default_size?
+      tmux_version >= 2.9
+    end
+
     # A script line that stops --append unless the project's tmux command
     # reaches the current session, by looking there for the pane that was the
     # current one. The script asks, as the project root, the hooks and "pre"
