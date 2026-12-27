@@ -4,22 +4,16 @@ module Tmuxinator
   class Window
     include Tmuxinator::Util
 
-    attr_reader :commands, :index, :name, :project
+    attr_reader :commands, :index, :name, :panes, :project
 
     def initialize(window_yaml, index, project)
-      first_key = window_yaml.keys.first
-
-      unless first_key.nil?
-        @name = TmuxArgument.escape(first_key.to_s).shellescape
-      end
+      @raw_name = window_yaml.keys.first&.to_s
+      @name = TmuxArgument.escape(@raw_name).shellescape if @raw_name
       @yaml = window_yaml.values.first
       @project = project
       @index = index
       @commands = build_commands(tmux_window_command_prefix, @yaml)
-    end
-
-    def panes
-      @panes ||= build_panes(yaml["panes"]) || []
+      @panes = build_panes(yaml["panes"]) || []
     end
 
     def _hashed?
@@ -73,6 +67,7 @@ module Tmuxinator
                             [pane_yml, nil]
                           end
 
+        commands = [] if commands == {}
         validate_commands(commands)
         Tmuxinator::Pane.new(index, project, self, *commands, title: title)
       end.flatten
@@ -163,7 +158,7 @@ module Tmuxinator
       values = commands.is_a?(Array) ? commands : [commands]
       return unless values.any?(Hash) || values.any?(Array)
 
-      raise "Window #{name || index}: expected a command, not a YAML " \
+      raise "Window #{@raw_name || index}: expected a command, not a YAML " \
             "mapping or list. Quote the command."
     end
 

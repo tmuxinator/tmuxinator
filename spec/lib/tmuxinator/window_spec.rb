@@ -142,6 +142,16 @@ describe Tmuxinator::Window do
       end
     end
 
+    context "with an empty mapping as a named pane's value" do
+      let(:panes) { [{ "shell" => {} }, "vim"] }
+
+      it "keeps the title and leaves the pane empty" do
+        expect(window.panes.first.title).to eq "shell"
+        expect(window.panes.first.commands).to be_empty
+        expect(window.panes.last.commands).to eq ["vim"]
+      end
+    end
+
     context "titled panes" do
       let(:panes) do
         [
@@ -336,6 +346,15 @@ describe Tmuxinator::Window do
     it "rejects a mapping inside a named pane's command list" do
       yaml["editor"]["panes"] = [{ "run" => [{ "echo a" => "b" }] }]
       expect { window.panes }.to raise_error(RuntimeError, /editor.*quote the command/i)
+    end
+
+    context "with an empty mapping inside a pane's command list" do
+      let(:window_name) { "café O'R" }
+      let(:panes) { [{ "run" => [{}] }] }
+
+      it "reports the original window name during project loading" do
+        expect { window }.to raise_error(RuntimeError, /Window café O'R: expected a command/)
+      end
     end
 
     context "command is an array" do
