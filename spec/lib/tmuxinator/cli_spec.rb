@@ -703,8 +703,8 @@ describe Tmuxinator::Cli do
     end
 
     it "lists the running sessions at the confirmation prompt" do
-      running = instance_double(Tmuxinator::Project, stored_session_name: "api")
-      allow(Tmuxinator::Project).to receive(:active).and_return([running])
+      allow(Tmuxinator::Project).to receive(:active).
+        and_return([["renamed", "api"], ["web", "web"]])
       allow(cli).to receive(:yes?).and_return(false)
       expect(Tmuxinator::Project).not_to receive(:stop_all)
       ARGV.replace(["stop-all"])
@@ -712,6 +712,7 @@ describe Tmuxinator::Cli do
       out, _err = capture_io { cli.start }
 
       expect(out).to include("api")
+      expect(out.scan("web").size).to eq 1
     end
   end
 

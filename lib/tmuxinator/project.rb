@@ -86,23 +86,30 @@ module Tmuxinator
         Hash[settings]
       end
 
-      # Projects that have a running session. The project files are read,
-      # because the session name need not match the file name. A file that
-      # fails to load is left out, so that it cannot hide the other projects.
+      # Pairs of project file name and session name for the projects that have
+      # a running session. Files named like a running session come first, as
+      # in Config.configs. The other files are only read for the name they
+      # give, and only if they have no ERB, so that a project that is not
+      # running is not run before the confirmation prompt. A session is listed
+      # once, for the first file of it in this order.
       def active
         sessions = Config.active_sessions
-        Config.config_file_basenames.uniq.map do |config|
-          project = begin
-            Config.validate(name: config)
-          rescue StandardError
-            nil
+        named = Config.configs(active: true, stored_names: true)
+        pairs = named.map do |config|
+          [config, listed_session(config, sessions)]
+        end
+        unless sessions.empty?
+          (Config.config_file_basenames.uniq - named).each do |config|
+            session = plain_session_name(config)
+            pairs << [config, session] if session && sessions.include?(session)
           end
-          project if project && sessions.include?(project.stored_session_name)
-        end.compact
+        end
+        pairs.uniq(&:last)
       end
 
-      def stop_all(projects = active)
-        projects.
+      def stop_all(configs = active.map(&:first))
+        configs.
+          map { |config| Config.validate(name: config) }.
           sort_by { |project| current?(project) ? 1 : 0 }.
           each { |project| Kernel.system(project.kill) }
       end
@@ -111,6 +118,36 @@ module Tmuxinator
 
       def current?(project)
         project.stored_session_name == current_session_name
+      end
+
+      # The running session that a file named like one belongs to
+      def listed_session(config, sessions)
+        stored = SessionName.stored(SessionName.rewrite(config)) do
+          Config.version
+        end
+        sessions.find { |session| [config, stored].include?(session) }
+      end
+
+      # The session that a project file names itself, read from the file
+      # alone. A file with ERB is not rendered here, as that would run its
+      # code; a project whose name differs from its file name and that uses
+      # ERB is left to `tmuxinator stop <project>`.
+      def plain_session_name(config)
+        path = Config.project(config)
+        return unless path && File.file?(path)
+
+        content = File.read(path)
+        return if content.include?("<%")
+
+        yaml = YAML.safe_load(content, aliases: true)
+        return unless yaml.is_a?(Hash)
+
+        name = yaml["project_name"] || yaml["name"]
+        return if name.nil? || name.to_s.strip.empty?
+
+        SessionName.stored(SessionName.rewrite(name.to_s)) { Config.version }
+      rescue SyntaxError, StandardError
+        nil
       end
     end
 

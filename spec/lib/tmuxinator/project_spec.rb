@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "spec_helper"
+require "tmpdir"
 
 describe Tmuxinator::Project do
   let(:project) { FactoryBot.build(:project) }
@@ -369,10 +370,15 @@ describe Tmuxinator::Project do
         it "stops the current session #{name} last" do
           current = project_named(name)
           other = project_named("web")
-          allow(described_class).to receive_messages(
-            active: [current, other],
-            current_session_name: current.stored_session_name
+          allow(described_class).to receive(:active).and_return(
+            [["current", current.stored_session_name],
+             ["web", other.stored_session_name]]
           )
+          allow(Tmuxinator::Config).to receive(:validate) do |name:|
+            name == "current" ? current : other
+          end
+          allow(described_class).to receive(:current_session_name).
+            and_return(current.stored_session_name)
           allow(current).to receive(:kill).and_return("current")
           allow(other).to receive(:kill).and_return("other")
 
@@ -383,34 +389,54 @@ describe Tmuxinator::Project do
         end
       end
 
-      # Every project file is read, so a project whose "name" differs from its
-      # file name is stopped too. One that fails to load is skipped.
+      # Files named like a running session are matched first. The other files
+      # are only read for the name they give, and only if they have no ERB, so
+      # that a project that is not running is neither run nor loaded before
+      # the prompt. A session named by several files is listed once.
       it "stops the running projects, whatever the file name" do
-        allow(Tmuxinator::Config).to receive_messages(
-          config_file_basenames: ["a.b", "renamed", "web", "broken"],
-          active_sessions: ["api", "web"]
-        )
-        allow(described_class).to receive_messages(current_session_name: "")
-        named = {
-          "a.b" => project_named("a.b"),
-          "renamed" => project_named("api"),
-          "web" => project_named("web")
-        }
-        named.each do |config, project|
-          allow(project).to receive(:kill).and_return("kill #{config}")
-        end
-        allow(Tmuxinator::Config).to receive(:validate) do |name:|
-          named.fetch(name) do
-            raise "Failed to parse config file: broken"
+        Dir.mktmpdir do |dir|
+          files = {
+            "a.b" => "name: a.b\nwindows: []\n",
+            "renamed" => "name: api\nwindows: []\n",
+            "web" => "name: web\nwindows: []\n",
+            "again" => "project_name: api\nwindows: []\n",
+            "erb" => "<% raise 'ERB was rendered' %>\nname: api\n",
+            "broken" => "name: [unclosed\n"
+          }
+          paths = {}
+          files.each do |config, content|
+            paths[config] = File.join(dir, "#{config}.yml")
+            File.write(paths[config], content)
           end
+          allow(Tmuxinator::Config).to receive_messages(
+            config_file_basenames: files.keys,
+            active_sessions: ["a_b", "api", "web"]
+          )
+          allow(Tmuxinator::Config).to receive(:project) do |config|
+            paths[config]
+          end
+          named = {
+            "a.b" => project_named("a.b"),
+            "renamed" => project_named("api"),
+            "web" => project_named("web")
+          }
+          named.each do |config, project|
+            allow(project).to receive(:kill).and_return("kill #{config}")
+          end
+          allow(Tmuxinator::Config).to receive(:validate) do |name:|
+            named.fetch(name) { raise "should not load #{name}" }
+          end
+          allow(described_class).to receive_messages(current_session_name: "")
+
+          expect(described_class.active).to eq(
+            [["a.b", "a_b"], ["web", "web"], ["renamed", "api"]]
+          )
+          expect(Kernel).to receive(:system).with("kill a.b")
+          expect(Kernel).to receive(:system).with("kill web")
+          expect(Kernel).to receive(:system).with("kill renamed")
+
+          described_class.stop_all
         end
-
-        expect(Kernel).to receive(:system).with("kill web")
-        expect(Kernel).to receive(:system).with("kill renamed")
-        expect(Kernel).not_to receive(:system).with("kill a.b")
-        expect(Kernel).not_to receive(:system).with("kill broken")
-
-        described_class.stop_all
       end
     end
   end

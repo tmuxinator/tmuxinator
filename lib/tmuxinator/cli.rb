@@ -442,18 +442,19 @@ module Tmuxinator
                               aliases: "-y",
                               desc: "Skip confirmation"
     def stop_all
-      # Only projects with a running session are read and listed here
+      # Only the names are read here, so that a project that is not running
+      # is not loaded before the confirmation prompt
       projects = Project.active
 
       unless options[:noconfirm]
         say "Stop all active projects:\n\n", :yellow
-        say projects.map(&:stored_session_name).join("\n")
+        say projects.map(&:last).join("\n")
         say "\n"
 
         return unless yes?("Are you sure? (n/y)")
       end
 
-      Project.stop_all(projects)
+      Project.stop_all
     end
 
     desc "local [ARGS]", COMMANDS[:local]
