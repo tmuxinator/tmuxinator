@@ -288,6 +288,34 @@ windows:
 
 `focused_pane` selects the active pane within that window when the window is configured. The top-level `startup_window` and `startup_pane` options still control which window and pane are finally selected when tmuxinator finishes starting the project.
 
+## Project hooks
+
+Project hooks are shell commands that tmuxinator runs around the lifecycle of
+a project. They are not tmux hooks and only run when tmuxinator acts on the
+project:
+
+- `on_project_start` runs on every `tmuxinator start`.
+- `on_project_first_start` runs when `tmuxinator start` creates a new session.
+- `on_project_restart` runs when `tmuxinator start` finds an existing session.
+- `on_project_exit` runs after tmuxinator exits, including when you detach from
+  the session.
+- `on_project_stop` runs on `tmuxinator stop`.
+
+The `pre_window` option is different: tmuxinator sends it to each pane it
+configures while starting the project. It does not apply to panes or windows
+you create later with tmux (for example with `tmux split-window` or
+`tmux new-window`).
+
+If you need a command to run in panes or windows created after startup, use a
+native tmux hook in your tmux configuration instead:
+
+```tmux
+set-hook -g after-split-window 'send-keys "rbenv shell 2.0.0-p247" C-m'
+set-hook -g after-new-window 'send-keys "rbenv shell 2.0.0-p247" C-m'
+```
+
+See the tmux manual for the available hooks and their scope.
+
 ## Interpreter Managers & Environment Variables
 
 To use tmuxinator with rbenv, RVM, NVM etc, use the `pre_window` option.
