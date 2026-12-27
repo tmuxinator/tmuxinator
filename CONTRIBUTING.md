@@ -42,6 +42,8 @@ the particular solution.
 
 * Use "fix", "add", "change" instead of "fixed", "added", "changed" in your commit messages.
 * Push to your fork and submit a pull request.
+* Fill in the [pull request template](.github/pull_request_template.md) as the
+  description, keeping its headings.
 
 ## Releasing
 
