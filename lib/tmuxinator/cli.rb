@@ -273,7 +273,7 @@ module Tmuxinator
         if File.exist?(path)
           path
         else
-          generate_project_file(name, path)
+          generate_project_file(name, path, local: local)
         end
       end
 
@@ -285,9 +285,11 @@ module Tmuxinator
         end
       end
 
-      def generate_project_file(name, path)
+      def generate_project_file(name, path, local: false)
         config = Tmuxinator::Config.default_or_sample
         erb = Tmuxinator::Project.render_template(config, binding)
+        # A local project file describes the current directory, not $HOME
+        erb = erb.sub(/^root: .*$/, "root: .") if local
         File.open(path, "w") { |f| f.write(erb) }
         path
       end
