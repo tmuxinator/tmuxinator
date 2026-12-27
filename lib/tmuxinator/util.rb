@@ -48,7 +48,9 @@ module Tmuxinator
 
       server = probe("#{client} display-message -p '\#{version}'")
       match = server.match(/\A(\d+)\.(\d+)/)
-      !match.nil? && [match[1].to_i, match[2].to_i] < [3, 2]
+      return false unless match
+
+      ([match[1].to_i, match[2].to_i] <=> [3, 2]).negative?
     end
 
     def self.probe(command)
