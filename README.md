@@ -51,7 +51,7 @@ export EDITOR='vim'
 ## tmux
 
 The recommended version of tmux to use is 1.8 or later. tmux 2.5 had a bug that could keep a session from starting when no other session existed (see [issue 536](https://github.com/tmuxinator/tmuxinator/issues/536)); if you run into it, use 2.6 or later. Your mileage may vary for
-earlier versions. Refer to the FAQ for any odd behaviour.
+versions before 1.8. Refer to the FAQ for any odd behaviour.
 
 ## Completion
 
@@ -183,7 +183,7 @@ tmuxinator new [project] [session]
 
 This will record the windows of the specified tmux session, with their layouts
 and the folder of each pane, in the new tmuxinator project. The project root is
-the folder of the current pane (before tmux 1.9, the session's `default-path`,
+the folder of that session's current pane (before tmux 1.9, its `default-path`,
 if set). Commands running in the panes and tmux session options are not
 recorded.
 
