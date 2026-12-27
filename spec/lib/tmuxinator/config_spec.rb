@@ -240,13 +240,10 @@ describe Tmuxinator::Config do
       let(:version) { "3.8" }
 
       before do
-        allow_any_instance_of(Kernel).to receive(:`) do |_instance, command|
-          if command.start_with?("wemux")
-            "Usage: wemux [options]\n"
-          else
-            "tmux #{version}"
-          end
-        end
+        allow_any_instance_of(Kernel).to receive(:`).
+          with(%r{wemux -V}).and_return("Usage: wemux [options]\n")
+        allow_any_instance_of(Kernel).to receive(:`).
+          with("tmux -V").and_return("tmux #{version}")
       end
 
       subject { described_class.version("wemux") }
