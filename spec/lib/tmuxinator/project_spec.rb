@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "spec_helper"
+require "tmpdir"
 
 describe Tmuxinator::Project do
   let(:project) { FactoryBot.build(:project) }
@@ -365,14 +366,19 @@ describe Tmuxinator::Project do
     end
 
     describe ".stop_all" do
-      ["app (dev)", "aaa dev", "a\\b"].each do |name|
-        it "stops the current session #{name} last" do
-          current = project_named(name)
+      ["app (dev)", "aaa dev", "a\\b"].each do |session|
+        it "stops the current session #{session} last" do
+          current = project_named(session)
           other = project_named("web")
-          allow(described_class).to receive_messages(
-            active: [current, other],
-            current_session_name: current.stored_session_name
+          allow(described_class).to receive(:active).and_return(
+            [["current", current.stored_session_name],
+             ["web", other.stored_session_name]]
           )
+          allow(Tmuxinator::Config).to receive(:validate) do |name:|
+            name == "current" ? current : other
+          end
+          allow(described_class).to receive(:current_session_name).
+            and_return(current.stored_session_name)
           allow(current).to receive(:kill).and_return("current")
           allow(other).to receive(:kill).and_return("other")
 
@@ -383,21 +389,81 @@ describe Tmuxinator::Project do
         end
       end
 
-      # A project that is only probably running is not read, so that its file
-      # and its hooks cannot keep the others from being stopped
-      it "reads only the projects named as a running session" do
-        allow(Tmuxinator::Config).to receive_messages(
-          config_file_basenames: ["a.b", "web"],
-          active_sessions: ["a_b", "web"]
-        )
-        allow(described_class).to receive_messages(current_session_name: "")
-        web = project_named("web")
-        allow(web).to receive(:kill).and_return("web")
-        expect(Tmuxinator::Config).to receive(:validate).once.
-          with(name: "web").and_return(web)
-        expect(Kernel).to receive(:system).once.with("web")
+      # Files named like a running session are matched first. The other files
+      # are only read for the name they give, and only if they have no ERB, so
+      # that a project that is not running is neither run nor loaded before
+      # the prompt. A session named by several files is listed once.
+      it "stops the running projects, whatever the file name" do
+        Dir.mktmpdir do |dir|
+          files = {
+            "a.b" => "name: a.b\nwindows: []\n",
+            "renamed" => "name: api\nwindows: []\n",
+            "web" => "name: web\nwindows: []\n",
+            "again" => "project_name: api\nwindows: []\n",
+            "erb" => "<% raise 'ERB was rendered' %>\nname: api\n",
+            "broken" => "name: [unclosed\n"
+          }
+          paths = {}
+          files.each do |config, content|
+            paths[config] = File.join(dir, "#{config}.yml")
+            File.write(paths[config], content)
+          end
+          allow(Tmuxinator::Config).to receive_messages(
+            config_file_basenames: files.keys,
+            active_sessions: ["a_b", "api", "web"]
+          )
+          allow(Tmuxinator::Config).to receive(:project) do |config|
+            paths[config]
+          end
+          named = {
+            "a.b" => project_named("a.b"),
+            "renamed" => project_named("api"),
+            "web" => project_named("web")
+          }
+          named.each do |config, project|
+            allow(project).to receive(:kill).and_return("kill #{config}")
+          end
+          allow(Tmuxinator::Config).to receive(:validate) do |name:|
+            named.fetch(name) { raise "should not load #{name}" }
+          end
+          allow(described_class).to receive_messages(current_session_name: "")
 
-        described_class.stop_all
+          expect(described_class.active).to eq(
+            [["a.b", "a_b"], ["web", "web"], ["renamed", "api"]]
+          )
+          expect(Kernel).to receive(:system).with("kill a.b")
+          expect(Kernel).to receive(:system).with("kill web")
+          expect(Kernel).to receive(:system).with("kill renamed")
+
+          described_class.stop_all
+        end
+      end
+
+      it "lists the name in the file, not the file name" do
+        allow(Tmuxinator::Config).to receive_messages(
+          configs: ["a"], config_file_basenames: ["a"],
+          active_sessions: ["a", "b"]
+        )
+
+        Dir.mktmpdir do |dir|
+          path = File.join(dir, "a.yml")
+          File.write(path, "name: b\n")
+          allow(Tmuxinator::Config).to receive(:project).and_return(path)
+
+          expect(described_class.active).to eq [["a", "b"]]
+        end
+      end
+
+      it "stops the others if a project fails to load" do
+        web = project_named("web")
+        allow(web).to receive(:kill).and_return("kill web")
+        allow(Tmuxinator::Config).to receive(:validate) do |name:|
+          name == "web" ? web : raise("no windows")
+        end
+
+        expect(Kernel).to receive(:system).with("kill web")
+        expect { described_class.stop_all(["notes", "web"]) }.
+          to output("Skipping notes: no windows\n").to_stderr
       end
     end
   end
