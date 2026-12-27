@@ -693,6 +693,9 @@ describe Tmuxinator::Cli do
     before do
       allow(Tmuxinator::Config).to receive_messages(validate: project)
       allow(Tmuxinator::Config).to receive_messages(version: 1.9)
+      allow(Tmuxinator::Util).to receive(:capture).
+        with('tmux list-sessions -F "#S"', client: "tmux").
+        and_return("")
     end
 
     it "stops all projects" do

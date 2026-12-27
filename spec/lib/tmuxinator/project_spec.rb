@@ -720,8 +720,9 @@ describe Tmuxinator::Project do
 
   describe "#get_pane_base_index" do
     it "extracts pane-base-index from the global tmux window options" do
-      allow_any_instance_of(Kernel).to receive(:`).
-        with(Regexp.new("tmux.+ show-window-option -g pane-base-index")).
+      allow(Tmuxinator::Util).to receive(:capture).
+        with(Regexp.new("tmux.+ show-window-option -g pane-base-index"),
+             client: anything).
         and_return("pane-base-index 3\n")
 
       expect(project.get_pane_base_index).to eq("3")
@@ -730,8 +731,9 @@ describe Tmuxinator::Project do
 
   describe "#get_base_index" do
     it "extracts base-index from the global tmux options" do
-      allow_any_instance_of(Kernel).to receive(:`).
-        with(Regexp.new("tmux.+ show-option -g base-index")).
+      allow(Tmuxinator::Util).to receive(:capture).
+        with(Regexp.new("tmux.+ show-option -g base-index"),
+             client: anything).
         and_return("base-index 1\n")
 
       expect(project.get_base_index).to eq("1")
