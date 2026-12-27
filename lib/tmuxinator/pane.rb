@@ -26,7 +26,7 @@ module Tmuxinator
 
     def tmux_main_command(command)
       if command
-        _send_text(command)
+        _send_text(command.to_s)
       else
         ""
       end

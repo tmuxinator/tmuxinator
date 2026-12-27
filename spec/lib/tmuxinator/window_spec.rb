@@ -315,6 +315,29 @@ describe Tmuxinator::Window do
   end
 
   describe "#build_commands" do
+    it "sends scalar commands as text and skips nil and false" do
+      yaml["editor"] = [true, nil, false, 7]
+      expect(window.commands).to eq [
+        "tmux send-keys -t test:1 true C-m",
+        "tmux send-keys -t test:1 7 C-m"
+      ]
+    end
+
+    it "accepts a single scalar command" do
+      yaml["editor"] = true
+      expect(window.commands).to eq ["tmux send-keys -t test:1 true C-m"]
+    end
+
+    it "suggests quoting a mapping in a window command list" do
+      yaml["editor"] = [{ "echo a" => "b" }]
+      expect { window }.to raise_error(RuntimeError, /editor.*quote the command/i)
+    end
+
+    it "rejects a mapping inside a named pane's command list" do
+      yaml["editor"]["panes"] = [{ "run" => [{ "echo a" => "b" }] }]
+      expect { window.panes }.to raise_error(RuntimeError, /editor.*quote the command/i)
+    end
+
     context "command is an array" do
       before do
         yaml["editor"] = ["git fetch", "git status"]

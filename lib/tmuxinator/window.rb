@@ -73,16 +73,18 @@ module Tmuxinator
                             [pane_yml, nil]
                           end
 
+        validate_commands(commands)
         Tmuxinator::Pane.new(index, project, self, *commands, title: title)
       end.flatten
     end
 
     def build_commands(_prefix, command_yml)
       if command_yml.is_a?(Array)
+        validate_commands(command_yml)
         command_yml.map do |command|
           send_keys_command(command) if command
         end.compact
-      elsif command_yml.is_a?(String) && !command_yml.empty?
+      elsif command_yml && !command_yml.is_a?(Hash) && command_yml != ""
         [send_keys_command(command_yml)]
       else
         []
@@ -157,8 +159,16 @@ module Tmuxinator
 
     private
 
+    def validate_commands(commands)
+      values = commands.is_a?(Array) ? commands : [commands]
+      return unless values.any?(Hash) || values.any?(Array)
+
+      raise "Window #{name || index}: expected a command, not a YAML " \
+            "mapping or list. Quote the command."
+    end
+
     def send_keys_command(command)
-      keys = TmuxArgument.escape(command).shellescape
+      keys = TmuxArgument.escape(command.to_s).shellescape
       "#{tmux_window_command_prefix} #{keys} C-m"
     end
 
