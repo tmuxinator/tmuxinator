@@ -19,7 +19,7 @@ cd /workspace/pane-titles
   # Run on_project_first_start command.
   
 
-  tmux -L interface new-session -d -s pane-titles -n editor
+  tmux -L interface new-session -d -s pane-titles -n editor || { echo Could\ not\ create\ the\ tmux\ session.\ No\ windows\ were\ changed. >&2; exit 1; }
 
 
   printf "\033[1;33mWARNING: You have enabled pane titles in your configuration, but the feature is not supported by your version of tmux.

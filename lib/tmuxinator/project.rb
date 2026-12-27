@@ -51,6 +51,9 @@ module Tmuxinator
       "Cannot append: the tmux commands of this project do not reach the " \
       "current session. Nothing was added to any session."
 
+    NEW_SESSION_FAILED =
+      "Could not create the tmux session. No windows were changed."
+
     # Window names that a tmux target reads as something else: "." starts a
     # pane, "=", "@", "+" and "-" change what follows, and some words mean a
     # window by its place. tmux may also store "#" or "\\" in another form.
@@ -549,6 +552,15 @@ module Tmuxinator
 
       window = windows.first.tmux_window_name_option
       "#{tmux} new-session -d -s #{tmux_new_session_name} #{window}"
+    end
+
+    # What follows "new-session" in the script. The session may have appeared
+    # since it was looked for, as the hooks can take a while, and the commands
+    # after this one would replace its windows.
+    def tmux_new_session_check
+      return if append?
+
+      " || { echo #{NEW_SESSION_FAILED.shellescape} >&2; exit 1; }"
     end
 
     # The size arguments for "new-session", or nil to leave the size to tmux.
