@@ -1276,8 +1276,33 @@ describe Tmuxinator::Project do
         ]
       end
 
-      it "joins array using ;" do
-        expect(pre).to eq("mysql.server start; memcached -d")
+      it "puts each command on its own line" do
+        expect(pre).to eq("mysql.server start\nmemcached -d")
+      end
+    end
+  end
+
+  describe "#post" do
+    subject(:post) { project.post }
+
+    context "post in yaml is string" do
+      before { project.yaml["post"] = "mysql.server stop" }
+
+      it "returns the string" do
+        expect(post).to eq("mysql.server stop")
+      end
+    end
+
+    context "post in yaml is Array" do
+      before do
+        project.yaml["post"] = [
+          "mysql.server stop",
+          "killall memcached"
+        ]
+      end
+
+      it "puts each command on its own line" do
+        expect(post).to eq("mysql.server stop\nkillall memcached")
       end
     end
   end
