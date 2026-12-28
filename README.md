@@ -602,6 +602,16 @@ the snapshots with:
 UPDATE_SNAPSHOTS=1 bundle exec rake interface
 ```
 
+## Star History
+
+<a href="https://www.star-history.com/?repos=tmuxinator%2Ftmuxinator&type=date&legend=top-left">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=tmuxinator/tmuxinator&type=date&theme=dark&legend=top-left" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=tmuxinator/tmuxinator&type=date&legend=top-left" />
+   <img alt="Line chart of tmuxinator's total GitHub stars over time, since December 2010" src="https://api.star-history.com/chart?repos=tmuxinator/tmuxinator&type=date&legend=top-left" />
+ </picture>
+</a>
+
 ## Copyright
 
 Copyright (c) 2010-2025 Allen Bargi, Christopher Chow. See LICENSE for further details.
