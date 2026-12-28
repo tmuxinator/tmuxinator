@@ -10,7 +10,8 @@ Gem::Specification.new do |s|
   s.version       = Tmuxinator::VERSION
   s.authors       = ["Allen Bargi", "Christopher Chow"]
   s.email         = ["allen.bargi@gmail.com", "chris@chowie.net"]
-  s.description   = %q{Create and manage complex tmux sessions easily.}
+  s.description   = "Create and manage complex tmux sessions easily. Projects are YAML " \
+                    "files that define the windows, panes and commands of a session."
   s.summary       = %q{Create and manage complex tmux sessions easily.}
   s.homepage      = "https://github.com/tmuxinator/tmuxinator"
   s.license       = "MIT"
