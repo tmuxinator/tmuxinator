@@ -85,6 +85,9 @@ module Tmuxinator
     method_option :local, type: :boolean,
                           aliases: ["-l"],
                           desc: "Use local project file at ./.tmuxinator.yml"
+    method_option :force, type: :boolean,
+                          desc: "Overwrite an existing project file without " \
+                                "asking when a session is given"
     method_option :help, type: :boolean,
                          aliases: ["-h"],
                          desc: "Display usage information"
@@ -220,11 +223,19 @@ module Tmuxinator
         }
 
         path = config_path(name, local: options[:local])
+        confirm_overwrite(path) unless options[:force]
         File.open(path, "w") do |f|
           # Project files are evaluated as ERB on load, so write each opening
           # tag in the captured values as an expression that renders it back.
           f.write(YAML.dump(yaml).gsub("<%", "<%= '<%' %>"))
         end
+      end
+
+      def confirm_overwrite(path)
+        return unless File.exist?(path)
+
+        question = "#{path} already exists, would you like to overwrite it?"
+        exit!("#{path} was not overwritten") unless yes?(question, :red)
       end
 
       # Arguments are passed to tmux directly, without a shell.
