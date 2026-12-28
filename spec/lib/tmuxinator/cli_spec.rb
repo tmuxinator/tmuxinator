@@ -2036,7 +2036,9 @@ describe Tmuxinator::Cli do
     ].each do |name|
       it "creates a project named #{name.inspect}" do
         allow(Kernel).to receive(:system).and_return(true)
-        path = "#{directory}/#{name}.yml"
+        # macOS rejects U+FFFE in file names. Keep it in the project name.
+        filename = name.tr("\uFFFE", "_")
+        path = "#{directory}/#{filename}.yml"
 
         described_class.new.generate_project_file(name, path)
 
@@ -2089,6 +2091,10 @@ describe Tmuxinator::Cli do
         expect(Tmuxinator::Util.yaml_comment(path).b).
           to eq("#{directory}/".b + name.b + "     \t< %".b)
       end
+    end
+
+    it "replaces U+FFFE in a path comment with a space" do
+      expect(Tmuxinator::Util.yaml_comment("a\uFFFEb.yml")).to eq("a b.yml")
     end
 
     it "keeps the path of the file from being read as ERB or YAML" do
