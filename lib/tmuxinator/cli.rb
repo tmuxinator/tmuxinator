@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require "open3"
-
 module Tmuxinator
   class Cli < Thor
     # By default, Thor returns exit(0) when an error occurs.
@@ -240,8 +238,7 @@ module Tmuxinator
 
       # Arguments are passed to tmux directly, without a shell.
       def capture_tmux(*args)
-        output, _, status = Open3.capture3("tmux", "-u", *args)
-        [output, status]
+        Util.read_tmux("tmux", "-u", *args, quiet: true)
       end
 
       def capture_session_list(command, session, separator, terminator, *fields)

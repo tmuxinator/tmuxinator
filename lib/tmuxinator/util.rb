@@ -51,6 +51,55 @@ module Tmuxinator
     end
     private_class_method :yaml_plain?
 
+    OLD_SERVER_MSG =
+      "The running tmux server is older than the tmux client. Restart it by " \
+      "running `%s kill-server` in this shell; this ends all sessions on " \
+      "that server."
+
+    # Runs a command that asks tmux something and returns what it prints and
+    # its status. A single string is run by a shell, several arguments are run
+    # without one. +tmux+ is the tmux command, with its options, that +command+
+    # runs. +quiet+ drops what it writes to stderr. Stops tmuxinator when the
+    # server is too old for a client that would hang on it.
+    def self.read_tmux(*command, tmux: "tmux", quiet: false)
+      output, errors, status = run_to_files(*command)
+      if errors.include?("server version is too old for client") &&
+         hanging_client?(tmux)
+        Kernel.abort(format(OLD_SERVER_MSG, tmux))
+      end
+      # To the descriptor that tmux itself would have written to
+      STDERR.write(errors) unless quiet # rubocop:disable Style/GlobalStdStream
+      [output, status]
+    end
+
+    # The output goes to files, not pipes: a server older than 3.2 keeps the
+    # pipe of a 3.2 to 3.5a client open, so reading it never ends
+    # (tmux/tmux#2659).
+    def self.run_to_files(*command)
+      # "system" runs a string without shell characters itself, which fails for
+      # a "tmux_command" such as "command tmux". The second "sh" is the name
+      # that the shell gives itself in its errors.
+      command = [["/bin/sh", "sh"], "-c", *command] if command.size == 1
+
+      Tempfile.create("tmuxinator") do |out|
+        Tempfile.create("tmuxinator") do |err|
+          system(*command, out: out, err: err)
+          status = $?
+          [File.read(out.path), File.binread(err.path), status]
+        end
+      end
+    end
+
+    # Whether the client is 3.2 to 3.5a. Older and newer ones do not hang on
+    # an old server, and work with it in part, so they carry on. One whose
+    # version cannot be read is taken to be one that hangs.
+    def self.hanging_client?(tmux)
+      output, = run_to_files("#{tmux} -V")
+      version = output[/\Atmux (?:next-)?(master|\d+\.\d+)/, 1]
+      version.nil? || version.to_f.between?(3.2, 3.5)
+    end
+    private_class_method :run_to_files, :hanging_client?
+
     def exit!(msg)
       puts msg
       Kernel.exit(1)
@@ -64,7 +113,7 @@ module Tmuxinator
       return "" unless ENV.key?("TMUX")
 
       # Spaces at either end are part of the name
-      `tmux display-message -p "#S"`.chomp
+      Util.read_tmux('tmux display-message -p "#S"').first.chomp
     end
   end
 end

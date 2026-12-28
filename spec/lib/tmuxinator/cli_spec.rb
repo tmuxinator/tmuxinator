@@ -1270,20 +1270,17 @@ describe Tmuxinator::Cli do
         context "session exists" do
           before do
             ARGV.replace ["new", name, "existing-session"]
-            allow(Open3).to receive(:capture3).and_return(
+            allow(Tmuxinator::Util).to receive(:read_tmux).and_return(
               [
                 tmux_output(window_record("editor", "/workspace/app")),
-                "",
                 success_status,
               ],
               [
                 tmux_output(pane_record("/workspace/app")),
-                "",
                 success_status,
               ],
               [
                 "default-path \"/workspace/app\"\n",
-                "",
                 success_status,
               ]
             )
@@ -1299,18 +1296,16 @@ describe Tmuxinator::Cli do
 
         context "project file already exists" do
           before do
-            allow(Open3).to receive(:capture3).and_return(
+            allow(Tmuxinator::Util).to receive(:read_tmux).and_return(
               [
                 tmux_output(window_record("editor", "/workspace/app")),
-                "",
                 success_status,
               ],
               [
                 tmux_output(pane_record("/workspace/app")),
-                "",
                 success_status,
               ],
-              ["", "", success_status]
+              ["", success_status]
             )
             allow(File).to receive(:exist?).with(project_path).and_return(true)
           end
@@ -1357,14 +1352,13 @@ describe Tmuxinator::Cli do
 
           before do
             ARGV.replace ["new", name, "existing-session"]
-            allow(Open3).to receive(:capture3).and_return(
+            allow(Tmuxinator::Util).to receive(:read_tmux).and_return(
               [
                 tmux_output(window_record("editor", pane_path)),
-                "",
                 success_status,
               ],
-              [tmux_output(pane_record(pane_path)), "", success_status],
-              ["", "", success_status]
+              [tmux_output(pane_record(pane_path)), success_status],
+              ["", success_status]
             )
           end
 
@@ -1383,18 +1377,16 @@ describe Tmuxinator::Cli do
 
           before do
             ARGV.replace ["new", name, "existing-session"]
-            allow(Open3).to receive(:capture3).and_return(
+            allow(Tmuxinator::Util).to receive(:read_tmux).and_return(
               [
                 tmux_output(window_record(window_name, root)),
-                "",
                 success_status,
               ],
               [
                 tmux_output(pane_record(pane_path)),
-                "",
                 success_status,
               ],
-              ["", "", success_status]
+              ["", success_status]
             )
           end
 
@@ -1422,14 +1414,13 @@ describe Tmuxinator::Cli do
         context "paths contain whitespace" do
           before do
             ARGV.replace ["new", name, "existing-session"]
-            allow(Open3).to receive(:capture3).and_return(
+            allow(Tmuxinator::Util).to receive(:read_tmux).and_return(
               [
                 tmux_output(
                   window_record("editor", "/workspace/my  app "),
                   window_record("server", "/workspace/other dir",
                                 index: 1, active: 0)
                 ),
-                "",
                 success_status,
               ],
               [
@@ -1438,10 +1429,9 @@ describe Tmuxinator::Cli do
                   pane_record("/workspace/my app/lib"),
                   pane_record("/workspace/other dir", window: 1)
                 ),
-                "",
                 success_status,
               ],
-              ["", "", success_status]
+              ["", success_status]
             )
           end
 
@@ -1468,14 +1458,13 @@ describe Tmuxinator::Cli do
         context "window names contain spaces or repeat" do
           before do
             ARGV.replace ["new", name, "existing-session"]
-            allow(Open3).to receive(:capture3).and_return(
+            allow(Tmuxinator::Util).to receive(:read_tmux).and_return(
               [
                 tmux_output(
                   window_record("my editor", "/a"),
                   window_record("logs", "/b", index: 1, active: 0),
                   window_record("logs", "/c", index: 2, active: 0)
                 ),
-                "",
                 success_status,
               ],
               [
@@ -1484,10 +1473,9 @@ describe Tmuxinator::Cli do
                   pane_record("/b", window: 1),
                   pane_record("/c", window: 2)
                 ),
-                "",
                 success_status,
               ],
-              ["", "", success_status]
+              ["", success_status]
             )
           end
 
@@ -1514,7 +1502,7 @@ describe Tmuxinator::Cli do
 
           before do
             ARGV.replace ["new", name, "existing-session"]
-            allow(Open3).to receive(:capture3) do |*args|
+            allow(Tmuxinator::Util).to receive(:read_tmux) do |*args, **|
               rows = windows.map do |index, window_name|
                 {
                   "W" => window_name,
@@ -1524,7 +1512,7 @@ describe Tmuxinator::Cli do
                   "pane_id" => window_name == "editor" ? "%1" : "%2",
                 }
               end
-              [expand_formats(args, rows), "", success_status]
+              [expand_formats(args, rows), success_status]
             end
           end
 
@@ -1556,10 +1544,10 @@ describe Tmuxinator::Cli do
 
           it "passes it to tmux as a single argument" do
             %w(list-windows list-panes show-options).each do |command|
-              expect(Open3).to receive(:capture3) do |*args|
+              expect(Tmuxinator::Util).to receive(:read_tmux) do |*args|
                 expect(args.first(3)).to eq ["tmux", "-u", command]
                 expect(args[args.index("-t") + 1]).to eq "a b $(c)\\;"
-                ["", "", success_status]
+                ["", success_status]
               end.ordered
             end
             capture_io { cli.start }
@@ -1573,14 +1561,13 @@ describe Tmuxinator::Cli do
 
           def capture_session(window: "editor", root: "/workspace/app",
                               path: "/workspace/app", options: "")
-            allow(Open3).to receive(:capture3).and_return(
+            allow(Tmuxinator::Util).to receive(:read_tmux).and_return(
               [
                 tmux_output(window_record(window, root)),
-                "",
                 success_status,
               ],
-              [tmux_output(pane_record(path)), "", success_status],
-              [options, "", success_status]
+              [tmux_output(pane_record(path)), success_status],
+              [options, success_status]
             )
           end
 
@@ -1627,10 +1614,10 @@ describe Tmuxinator::Cli do
         context "session doesn't exist" do
           before do
             ARGV.replace ["new", name, "sessiondoesnotexist"]
-            allow(Open3).to receive(:capture3).and_return(
-              ["", "", failure_status],
-              ["", "", failure_status],
-              ["", "", failure_status]
+            allow(Tmuxinator::Util).to receive(:read_tmux).and_return(
+              ["", failure_status],
+              ["", failure_status],
+              ["", failure_status]
             )
           end
 

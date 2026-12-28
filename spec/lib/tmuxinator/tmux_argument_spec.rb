@@ -41,7 +41,7 @@ describe Tmuxinator::TmuxArgument do
 
     before do
       allow(Tmuxinator::Config).to receive(:version).and_return(3.0)
-      allow(project).to receive(:`).and_return("")
+      allow(Tmuxinator::Util).to receive(:read_tmux).and_return([""])
     end
 
     # The arguments each tmux command in the script receives from the shell
@@ -70,7 +70,7 @@ describe Tmuxinator::TmuxArgument do
         "startup_pane" => startup_pane,
         "windows" => [{ "editor" => nil }]
       )
-      allow(project).to receive(:`).and_return("")
+      allow(Tmuxinator::Util).to receive(:read_tmux).and_return([""])
 
       [project.startup_window, project.startup_pane].map do |selector|
         words = selector.shellsplit
@@ -107,7 +107,7 @@ describe Tmuxinator::TmuxArgument do
           "startup_pane" => value,
           "windows" => names.map { |n| { n => { "panes" => [{ n => "ls" }] } } }
         )
-        allow(project).to receive(:`).and_return("")
+        allow(Tmuxinator::Util).to receive(:read_tmux).and_return([""])
 
         [project.startup_window, project.startup_pane].map do |selector|
           selector.shellsplit.join(" ")

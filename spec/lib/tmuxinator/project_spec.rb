@@ -251,7 +251,8 @@ describe Tmuxinator::Project do
       it "matches and targets #{name} as tmux stores it" do
         project = project_named(name)
         stored = name.gsub("\\") { "\\\\" }
-        allow(project).to receive(:`).and_return("#{stored}: 1 windows\n")
+        allow(Tmuxinator::Util).to receive(:read_tmux).
+          and_return(["#{stored}: 1 windows\n"])
 
         expect(project.tmux_has_session?(project.name)).to be true
         expect(project.tmux_session_argument).to eq("=#{stored}:".shellescape)
@@ -262,7 +263,8 @@ describe Tmuxinator::Project do
     { "a\\;" => "a;", "a\\\\;" => "a\\\\;" }.each do |name, stored|
       it "matches and targets #{name} as tmux stores it" do
         project = project_named(name)
-        allow(project).to receive(:`).and_return("#{stored}: 1 windows\n")
+        allow(Tmuxinator::Util).to receive(:read_tmux).
+          and_return(["#{stored}: 1 windows\n"])
 
         expect(project.tmux_has_session?(project.name)).to be true
         expect(project.tmux_session_argument).to eq("=#{stored}:".shellescape)
@@ -292,7 +294,8 @@ describe Tmuxinator::Project do
           each do |name, stored|
             it "matches and targets #{name} as tmux stores it" do
               project = project_named(name)
-              allow(project).to receive(:`).and_return("#{stored}: 1 windows\n")
+              allow(Tmuxinator::Util).to receive(:read_tmux).
+                and_return(["#{stored}: 1 windows\n"])
 
               expect(project.stored_session_name).to eq(stored)
               expect(project.tmux_has_session?(project.name)).to be true
@@ -495,7 +498,7 @@ describe Tmuxinator::Project do
         },
         options
       )
-      allow(project).to receive(:`).and_return("")
+      allow(Tmuxinator::Util).to receive(:read_tmux).and_return([""])
       project
     end
 
@@ -594,7 +597,7 @@ describe Tmuxinator::Project do
         "enable_pane_titles" => true,
         "windows" => [{ label => { "panes" => [{ label => "ls" }] } }]
       )
-      allow(project).to receive(:`).and_return("")
+      allow(Tmuxinator::Util).to receive(:read_tmux).and_return([""])
       project
     end
 
@@ -690,7 +693,7 @@ describe Tmuxinator::Project do
           "tmux_command" => command,
           "windows" => [{ "one\ntouch ran\r\ntouch ran" => "ls" }]
         )
-        allow(project).to receive(:`).and_return("")
+        allow(Tmuxinator::Util).to receive(:read_tmux).and_return([""])
         allow(Tmuxinator::Config).to receive(:version).and_return(3.4)
 
         comment = project.render.lines.grep(/# Window /).map(&:strip)
@@ -705,11 +708,12 @@ describe Tmuxinator::Project do
     context "no active sessions" do
       before do
         tmux = project.tmux_command
-        cmd = "#{tmux} -f ~/.tmux.mac.conf -L foo ls 2> /dev/null"
-        resp = ""
-        call_tmux_ls = receive(:`).with(cmd).at_least(:once).and_return(resp)
+        cmd = "#{tmux} -f ~/.tmux.mac.conf -L foo ls"
+        call_tmux_ls = receive(:read_tmux).
+                       with(cmd, tmux: anything, quiet: true).
+                       at_least(:once).and_return([""])
 
-        expect(project).to call_tmux_ls
+        expect(Tmuxinator::Util).to call_tmux_ls
       end
 
       it "should return false if no sessions are found" do
@@ -719,36 +723,41 @@ describe Tmuxinator::Project do
 
     context "a non-ASCII session name" do
       let(:name) { "caf\u00e9" }
-      let(:ls) { "#{project.tmux} ls 2> /dev/null" }
-      let(:utf8_ls) { "#{project.tmux} -u ls 2> /dev/null" }
+      let(:ls) { "#{project.tmux} ls" }
+      let(:utf8_ls) { "#{project.tmux} -u ls" }
+
+      def answer(command, output)
+        allow(Tmuxinator::Util).to receive(:read_tmux).
+          with(command, tmux: project.tmux, quiet: true).
+          and_return([output])
+      end
 
       it "does not pass -u when `tmux ls` lists the session" do
-        allow(project).to receive(:`).with(ls).and_return("#{name}: 1\n")
-        expect(project).not_to receive(:`).with(utf8_ls)
+        answer(ls, "#{name}: 1\n")
+        expect(Tmuxinator::Util).not_to receive(:read_tmux).
+          with(utf8_ls, any_args)
 
         expect(project.tmux_has_session?(name)).to be true
       end
 
       it "retries with -u when `tmux ls` does not list the session" do
-        allow(project).to receive(:`).with(ls).and_return("caf_: 1\n")
-        allow(project).to receive(:`).with(utf8_ls).
-          and_return("#{name}: 1\n".b)
+        answer(ls, "caf_: 1\n")
+        answer(utf8_ls, "#{name}: 1\n".b)
 
         expect(project.tmux_has_session?(name)).to be true
       end
 
       it "matches the name literally when it retries with -u" do
         name = "caf\u00e9 (dev"
-        allow(project).to receive(:`).with(ls).and_return("caf_ (dev: 1\n")
-        allow(project).to receive(:`).with(utf8_ls).
-          and_return("#{name}: 1\n".b)
+        answer(ls, "caf_ (dev: 1\n")
+        answer(utf8_ls, "#{name}: 1\n".b)
 
         expect(project.tmux_has_session?(name.shellescape)).to be true
       end
 
       it "returns false when the command does not accept -u" do
-        allow(project).to receive(:`).with(ls).and_return("")
-        allow(project).to receive(:`).with(utf8_ls).and_return("")
+        answer(ls, "")
+        answer(utf8_ls, "")
 
         expect(project.tmux_has_session?(name)).to be false
       end
@@ -756,9 +765,10 @@ describe Tmuxinator::Project do
 
     context "a session name with regular expression characters" do
       before do
-        cmd = "#{project.tmux} ls 2> /dev/null"
+        cmd = "#{project.tmux} ls"
         resp = "c++: 1 windows\napp (dev: 1 windows\n"
-        allow(project).to receive(:`).with(cmd).and_return(resp)
+        allow(Tmuxinator::Util).to receive(:read_tmux).
+          with(cmd, tmux: project.tmux, quiet: true).and_return([resp])
       end
 
       it "matches the name literally" do
@@ -770,13 +780,15 @@ describe Tmuxinator::Project do
 
     context "active sessions" do
       before do
-        cmd = "#{project.tmux} ls 2> /dev/null"
+        cmd = "#{project.tmux} ls"
         resp = ""\
           "foo: 1 window (created Sun May 25 10:12:00 1986) [0x0] (detached)\n"\
           "bar: 1 window (created Sat Sept 01 00:00:00 1990) [0x0] (detached)"
-        call_tmux_ls = receive(:`).with(cmd).at_least(:once).and_return(resp)
+        call_tmux_ls = receive(:read_tmux).
+                       with(cmd, tmux: project.tmux, quiet: true).
+                       at_least(:once).and_return([resp])
 
-        expect(project).to call_tmux_ls
+        expect(Tmuxinator::Util).to call_tmux_ls
       end
 
       it "should return true only when `tmux ls` has the named session" do
@@ -1051,9 +1063,10 @@ describe Tmuxinator::Project do
 
   describe "#get_pane_base_index" do
     it "extracts pane-base-index from the global tmux window options" do
-      allow_any_instance_of(Kernel).to receive(:`).
-        with(Regexp.new("tmux.+ show-window-option -g pane-base-index")).
-        and_return("pane-base-index 3\n")
+      allow(Tmuxinator::Util).to receive(:read_tmux).
+        with(Regexp.new("tmux.+ show-window-option -g pane-base-index"),
+             tmux: project.tmux).
+        and_return(["pane-base-index 3\n"])
 
       expect(project.get_pane_base_index).to eq("3")
     end
@@ -1061,9 +1074,10 @@ describe Tmuxinator::Project do
 
   describe "#get_base_index" do
     it "extracts base-index from the global tmux options" do
-      allow_any_instance_of(Kernel).to receive(:`).
-        with(Regexp.new("tmux.+ show-option -g base-index")).
-        and_return("base-index 1\n")
+      allow(Tmuxinator::Util).to receive(:read_tmux).
+        with(Regexp.new("tmux.+ show-option -g base-index"),
+             tmux: project.tmux).
+        and_return(["base-index 1\n"])
 
       expect(project.get_base_index).to eq("1")
     end
@@ -1130,9 +1144,9 @@ describe Tmuxinator::Project do
     before do
       allow(Tmuxinator::Config).to receive_messages(version: 3.8)
       stub_const("ENV", ENV.to_h.merge("TMUX" => "/tmp/tmux,1,0"))
-      allow_any_instance_of(described_class).to receive(:`) do |_, command|
+      allow(Tmuxinator::Util).to receive(:read_tmux) do |command, **|
         commands << command
-        answers.fetch(command, "")
+        [answers.fetch(command, "")]
       end
     end
 
@@ -1143,8 +1157,12 @@ describe Tmuxinator::Project do
 
     # The line of the script that asks the project's tmux command
     def check(tmux, identity = "\\$3\\ 1700000000\\ 42\\ 77")
-      "#{tmux} list-panes -s -t \\$3: -F '#{format}' 2>/dev/null | " \
-        "grep -qxF #{identity} || "
+      query = "#{tmux} list-panes -s -t \\$3: -F '#{format}'"
+      "printf '%s\\n' \"$({ tmux_status=0; #{query} 2>/dev/null " \
+        "|| tmux_status=$?; echo; echo \"end:$tmux_status\"; } | " \
+        "while IFS= read -r line; do case $line in (end:*) " \
+        'exit "${line#end:}" ;; esac; ' \
+        "printf '%s\\n' \"$line\"; done)\" | grep -qxF #{identity} || "
     end
 
     it "targets it by ID, whatever its name" do
@@ -1239,7 +1257,7 @@ describe Tmuxinator::Project do
       end
 
       it "targets an existing session by name, with no check" do
-        answers["tmux ls 2> /dev/null"] = "a_b: 1 windows\n"
+        answers["tmux ls"] = "a_b: 1 windows\n"
 
         expect(appending.tmux_session_target).to eq("a_b")
         expect(appending.render).not_to include("display-message")

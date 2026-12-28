@@ -66,7 +66,7 @@ cd /workspace/basic
   if [ -z "$TMUX" ]; then
     tmux -L interface -u attach-session -t basic
   else
-    tmux_socket=$(tmux -L interface display-message -p '#{socket_path}' 2>/dev/null); if [ -n "$tmux_socket" ] && [ "$tmux_socket" != "${TMUX%,*,*}" ]; then printf '%s\n' The\ session\ was\ started\ on\ another\ tmux\ server.\ Attach\ to\ it\ with:\ TMUX\=\ tmux\ -L\ interface\ attach-session\ -t\ basic >&2; else tmux -L interface -u switch-client -t basic; fi
+    tmux_socket=$({ tmux_status=0; tmux -L interface display-message -p '#{socket_path}' 2>/dev/null || tmux_status=$?; echo; echo "end:$tmux_status"; } | while IFS= read -r line; do case $line in (end:*) exit "${line#end:}" ;; esac; printf '%s\n' "$line"; done); if [ -n "$tmux_socket" ] && [ "$tmux_socket" != "${TMUX%,*,*}" ]; then printf '%s\n' The\ session\ was\ started\ on\ another\ tmux\ server.\ Attach\ to\ it\ with:\ TMUX\=\ tmux\ -L\ interface\ attach-session\ -t\ basic >&2; else tmux -L interface -u switch-client -t basic; fi
   fi
 
 
