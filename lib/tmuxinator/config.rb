@@ -6,6 +6,15 @@ module Tmuxinator
     NO_LOCAL_FILE_MSG = "Project file at ./.tmuxinator.yml doesn't exist."
     NO_PROJECT_FOUND_MSG = "Project could not be found."
     TMUX_MASTER_VERSION = Float::INFINITY
+    # A version as tmux reports it, such as "3.4", "next-3.9" or "master"
+    REPORTED_VERSION = /(?:[a-z]+-|v)?\d\S*|master/.freeze
+    # What tmux says instead of a version where a server is running but is too
+    # old to tell. 2.7 to 3.1c say the first when they have no sessions. Where
+    # no server is running, it says "no server running" or "error connecting".
+    OLD_SERVER_ERRORS = [
+      "no current target",
+      Tmuxinator::Util::TOO_OLD_SERVER,
+    ].freeze
 
     class << self
       # The directory (created if needed) in which to store new projects
@@ -69,20 +78,36 @@ module Tmuxinator
         exist?(path: default)
       end
 
-      def version
-        if Tmuxinator::Doctor.installed?
-          tmux_version = `tmux -V`.split(" ")[1]
+      # The version of the tmux that +command+, a project's "tmux_command",
+      # runs. Without one, or if it does not tell, as a wrapper may not, the
+      # version of "tmux"; nil if that is not installed either.
+      def version(command = nil)
+        reported = reported_version(command)
+        return number(reported) if reported
 
-          if tmux_version == "master"
-            TMUX_MASTER_VERSION
-          else
-            tmux_version.to_s[/\d+(?:\.\d+)?/, 0].to_f
-          end
-        end
+        number(`tmux -V`.split(" ")[1]) if Tmuxinator::Doctor.installed?
       end
 
-      def default_path_option
-        version && version < 1.8 ? "default-path" : "-c"
+      def default_path_option(tmux_version = version)
+        tmux_version && tmux_version < 1.8 ? "default-path" : "-c"
+      end
+
+      # The version of the running server that +tmux+, a command with its
+      # options, talks to. That server, not the client, decides how it reads
+      # and stores names. Without a server, +client+, the version of the tmux
+      # that would start one, or else that of "tmux". An old server that cannot
+      # tell its version counts as that of "tmux", which is the one most likely
+      # to have started it.
+      def server_version(tmux = "tmux", client: nil)
+        query = "#{tmux} display-message -p '\#{version}'"
+        output, status, errors = Util.query_tmux(query)
+        reported = output.b[/\A(#{REPORTED_VERSION})\s*\z/, 1]
+        return number(reported) if reported
+
+        client ||= version
+        return client unless old_server?(output, status, errors)
+
+        version || client
       end
 
       def exist?(name: nil, path: nil)
@@ -245,6 +270,28 @@ module Tmuxinator
 
       private
 
+      # What +command+ says its version is, such as "3.4" or "master"
+      def reported_version(command)
+        return if command.nil? || command == "tmux"
+
+        Util.version_output(command).b[
+          /^tmux[ \t]+(#{REPORTED_VERSION})\s*$/, 1
+        ]
+      end
+
+      # Whether the answer to the version query shows an old server: it has no
+      # "version" format, or a newer client cannot read it, or it has no session
+      def old_server?(output, status, errors)
+        (status&.success? && output.b.strip.empty?) ||
+          OLD_SERVER_ERRORS.any? { |error| errors.to_s.include?(error) }
+      end
+
+      def number(tmux_version)
+        return TMUX_MASTER_VERSION if tmux_version == "master"
+
+        tmux_version.to_s[/\d+(?:\.\d+)?/, 0].to_f
+      end
+
       # "." or the name that the local project file gives itself
       def means_local_project?(name, project)
         own_name = project.yaml["project_name"] || project.yaml["name"]
@@ -275,7 +322,7 @@ module Tmuxinator
         # A file name that is not valid text cannot be rewritten
         stored = configs.uniq.select(&:valid_encoding?).group_by do |config|
           SessionName.stored(SessionName.rewrite(config)) do
-            tmux_version ||= version
+            tmux_version ||= server_version
           end
         end
 

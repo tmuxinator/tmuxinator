@@ -17,7 +17,7 @@ if [ "$?" -eq 127 ]; then
 
   # Set the default path.
   <%- if root? -%>
-  <%= tmux %> set-option -t <%= tmux_session_argument %> <%= Tmuxinator::Config.default_path_option %> <%= tmux_root -%> 1>/dev/null
+  <%= tmux %> set-option -t <%= tmux_session_argument %> <%= default_path_option %> <%= tmux_root -%> 1>/dev/null
   <%- end -%>
 
   # Create other windows.

@@ -313,7 +313,19 @@ module Tmuxinator
       def create_project(project_options = {})
         Tmuxinator::Config.validate(project_create_options(project_options))
       rescue StandardError => e
+        yield if block_given?
         exit! e.message
+      end
+
+      # Only a loaded project tells which tmux to warn about. One that does not
+      # load gets the warning for "tmux", ahead of its error.
+      def create_project_with_warning(project_options)
+        suppress = options["suppress-tmux-version-warning"]
+        project = create_project(project_options) do
+          warn_unsupported_version(suppress)
+        end
+        warn_unsupported_version(suppress, project)
+        project
       end
 
       def project_create_options(project_options)
@@ -344,8 +356,15 @@ module Tmuxinator
         exit! e.message
       end
 
-      def version_warning?(suppress_flag)
-        !Tmuxinator::TmuxVersion.supported? && !suppress_flag
+      def version_warning?(suppress_flag, project = nil)
+        return false if suppress_flag
+
+        version = project ? project.tmux_version : Tmuxinator::Config.version
+        !Tmuxinator::TmuxVersion.supported?(version)
+      end
+
+      def warn_unsupported_version(suppress_flag, project = nil)
+        show_version_warning if version_warning?(suppress_flag, project)
       end
 
       def show_version_warning
@@ -425,11 +444,7 @@ module Tmuxinator
 
       params = start_params(name, *args)
 
-      show_version_warning if version_warning?(
-        options["suppress-tmux-version-warning"]
-      )
-
-      project = create_project(params)
+      project = create_project_with_warning(params)
       render_project(project)
     end
 
@@ -460,11 +475,8 @@ module Tmuxinator
         name: name,
         project_config: options["project-config"]
       }
-      show_version_warning if version_warning?(
-        options["suppress-tmux-version-warning"]
-      )
 
-      project = create_project(params)
+      project = create_project_with_warning(params)
       kill_project(project)
     end
 
@@ -505,11 +517,7 @@ module Tmuxinator
         return
       end
 
-      show_version_warning if version_warning?(
-        options["suppress-tmux-version-warning"]
-      )
-
-      render_project(create_project(start_params(nil, *args)))
+      render_project(create_project_with_warning(start_params(nil, *args)))
     end
 
     desc "debug [PROJECT] [ARGS]", COMMANDS[:debug]

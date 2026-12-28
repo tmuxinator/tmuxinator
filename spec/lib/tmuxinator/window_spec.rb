@@ -532,7 +532,7 @@ describe Tmuxinator::Window do
     end
 
     before do
-      allow(Tmuxinator::Config).to receive(:default_path_option) { path_option }
+      allow(project).to receive(:default_path_option) { path_option }
     end
 
     it "constructs window command with path, target, and name options" do

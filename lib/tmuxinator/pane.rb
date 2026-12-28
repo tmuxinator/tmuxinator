@@ -52,7 +52,7 @@ module Tmuxinator
 
     def tmux_split_command
       path = if tab.root?
-               "#{Tmuxinator::Config.default_path_option} #{tab.tmux_root}"
+               "#{project.default_path_option} #{tab.tmux_root}"
              end
       "#{project.tmux} splitw #{path} -t #{tab.tmux_window_target}"
     end
