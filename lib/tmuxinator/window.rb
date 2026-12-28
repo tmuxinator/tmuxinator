@@ -117,7 +117,7 @@ module Tmuxinator
     def tmux_pre_window_command
       return unless project.pre_window
 
-      keys = TmuxArgument.escape(project.pre_window).shellescape
+      keys = TmuxArgument.typed(project.pre_window)
       "#{project.tmux} send-keys -t #{tmux_window_target} #{keys} C-m"
     end
 
@@ -171,7 +171,7 @@ module Tmuxinator
     end
 
     def send_keys_command(command)
-      keys = TmuxArgument.escape(command.to_s).shellescape
+      keys = TmuxArgument.typed(command.to_s)
       "#{tmux_window_command_prefix} #{keys} C-m"
     end
 

@@ -64,7 +64,7 @@ module Tmuxinator
     private
 
     def _send_text(text)
-      _send_target(TmuxArgument.escape(text).shellescape)
+      _send_target(TmuxArgument.typed(text))
     end
 
     def _send_target(keys)
