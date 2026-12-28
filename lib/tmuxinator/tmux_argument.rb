@@ -28,6 +28,15 @@ module Tmuxinator
     # A shell variable by name, which socket settings may still use
     VARIABLE = /(\$(?:[A-Za-z_]\w*|\{[A-Za-z_]\w*\}))/.freeze
 
+    # Words, in any case, that "send-keys" takes for a key to press. "C-c",
+    # "M-x" and "^L" are not here: projects use them to press keys on purpose.
+    # Nor are the keypad, mouse and user keys, which no command is named like.
+    KEY_NAME = /\A(?:
+      up|down|left|right|home|end|insert|ic|delete|dc|
+      page(?:up|down)|pgup|pgdn|[np]page|
+      enter|escape|space|b?tab|bspace|f(?:[1-9]|1\d|20)|any|none
+    )\z/xi.freeze
+
     # A socket name or path as a shell word. "~" at the start and "$VAR" or
     # "${VAR}" still expand, to one word. Everything else is literal.
     def self.escape_expandable(value)
@@ -48,6 +57,17 @@ module Tmuxinator
 
     def self.escape(value)
       value.sub(/(?<!\\);\z/) { "\\;" }
+    end
+
+    # The arguments, escaped for the shell, that make "send-keys" type +text+.
+    # A key name is passed one letter at a time, as only a whole argument is
+    # looked up as a key and "-l" would also hold for the "C-m" that follows.
+    # "--" keeps text that begins with "-" from being read as options.
+    def self.typed(text)
+      return text.chars.join(" ") if text.match?(KEY_NAME)
+
+      typed = escape(text).shellescape
+      text.start_with?("-") ? "-- #{typed}" : typed
     end
 
     # For a value that tmux reads as a format, where "##" means "#". tmux 3.2

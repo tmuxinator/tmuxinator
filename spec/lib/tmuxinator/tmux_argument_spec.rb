@@ -20,6 +20,76 @@ describe Tmuxinator::TmuxArgument do
     end
   end
 
+  describe ".typed" do
+    %w[
+      up Down LEFT right home end insert ic delete dc pageup PageDown pgup PgDn
+      npage ppage enter Escape space tab btab bspace f1 F9 f10 f20
+      any none
+    ].each do |name|
+      it "spells out the key name #{name}" do
+        words = described_class.typed(name).shellsplit
+
+        expect(words.join).to eq name
+        expect(words.map(&:size)).to all(eq(1))
+      end
+    end
+
+    {
+      "C-c" => "C-c",
+      "C-Up" => "C-Up",
+      "M-x" => "M-x",
+      "^L" => "\\^L",
+      "KP+" => "KP+",
+      "f0" => "f0",
+      "f21" => "f21",
+      "upd" => "upd",
+      "up;" => "up\\\\\\;",
+      "end up" => "end\\ up",
+      "up\nvim" => "up'\n'vim",
+      "ls -l" => "ls\\ -l",
+      "-" => "-- -",
+      "-l up;" => "-- -l\\ up\\\\\\;",
+      "" => "''",
+    }.each do |text, arguments|
+      it "turns #{text.inspect} into #{arguments}" do
+        expect(described_class.typed(text)).to eq arguments
+      end
+    end
+  end
+
+  describe "commands in a project that tmux would not type" do
+    let(:project) do
+      Tmuxinator::Project.new(
+        "name" => "k",
+        "pre_window" => "home",
+        "windows" => [
+          { "single" => "up" },
+          { "list" => ["end", "-x", "C-c"] },
+          { "split" => { "pre" => "tab", "panes" => ["down", ["F1", "-y"]] } },
+        ]
+      )
+    end
+
+    # What follows the target in each "send-keys" of the script
+    let(:sent) do
+      project.render.scan(/send-keys -t \S+ (.+) C-m$/).flatten
+    end
+
+    before do
+      allow(Tmuxinator::Config).to receive(:version).and_return(3.0)
+      allow(Tmuxinator::Util).to receive(:read_tmux).and_return([""])
+    end
+
+    it "has them typed as text, and still presses C-c" do
+      expect(sent).to eq [
+        "h o m e", "u p",
+        "h o m e", "e n d", "-- -x", "C-c",
+        "h o m e", "t a b", "d o w n",
+        "h o m e", "t a b", "F 1", "-- -y",
+      ]
+    end
+  end
+
   describe "values ending in ';' in a project" do
     let(:yaml) do
       {
