@@ -375,11 +375,11 @@ module Tmuxinator
     def tmux_has_session?(name)
       return false unless name
 
-      # Redirect stderr to /dev/null in order to prevent "failed to connect
-      # to server: Connection refused" error message and non-zero exit status
-      # if no tmux sessions exist.
+      # Stderr is dropped in order to prevent "failed to connect to server:
+      # Connection refused" error message and non-zero exit status if no tmux
+      # sessions exist.
       # Please see issues #402 and #414.
-      sessions = `#{tmux} ls 2> /dev/null`
+      sessions = Util.read_tmux("#{tmux} ls", tmux: tmux, quiet: true).first
 
       # Remove any escape sequences added by `shellescape` in Project#name.
       # Escapes can result in: "ArgumentError: invalid multibyte character"
@@ -419,7 +419,8 @@ module Tmuxinator
 
     def last_window_index
       target = " -t #{current_session_id.shellescape}" if append_by_id?
-      `tmux list-windows#{target} -F '#I'`.split.last.to_i
+      command = "tmux list-windows#{target} -F '#I'"
+      Util.read_tmux(command).first.split.last.to_i
     end
 
     def base_index
@@ -550,9 +551,7 @@ module Tmuxinator
     end
 
     def show_tmux_options
-      # --append uses the options of the current session's server, and leaves
-      # the project's server alone until the script has checked it
-      command = append_by_id? ? "tmux" : tmux
+      command = show_options_command
       # All global options come first, for tmux_new_session_size: before 2.9,
       # asking for "default-size" by name is an error. The indexes are asked
       # for last, so that they win.
@@ -604,7 +603,8 @@ module Tmuxinator
     def tmux_append_check
       target = "#{current_session_id}:".shellescape
       query = "#{tmux} list-panes -s -t #{target} -F '#{PANE_IDENTITY}'"
-      "#{query} 2>/dev/null | grep -qxF #{current_pane.shellescape} || " \
+      "printf '%s\\n' \"$(#{read_in_script(query)})\" | " \
+        "grep -qxF #{current_pane.shellescape} || " \
         "{ echo #{APPEND_REFUSED.shellescape} >&2; exit 1; }"
     end
 
@@ -615,7 +615,8 @@ module Tmuxinator
     # server, and a tmux server reports its socket as socket_path (tmux 2.2
     # and later). Where tmux cannot report it, switch-client runs as before.
     def tmux_attach_inside_command
-      socket = "$(#{tmux} display-message -p '\#{socket_path}' 2>/dev/null)"
+      query = "#{tmux} display-message -p '\#{socket_path}'"
+      socket = "$(#{read_in_script(query)})"
       hint = "The session was started on another tmux server. Attach to it " \
              "with: TMUX= #{tmux} attach-session -t #{tmux_session_argument}"
       switch = "#{tmux} -u switch-client -t #{tmux_session_argument}"
@@ -668,6 +669,25 @@ module Tmuxinator
     end
 
     private
+
+    # --append uses the options of the current session's server, and leaves
+    # the project's server alone until the script has checked it
+    def show_options_command
+      append_by_id? ? "tmux" : tmux
+    end
+
+    # Shell that runs +query+, a tmux command, prints what it prints and exits
+    # with its status. A server older than 3.2 keeps the pipe from tmux open,
+    # so this reads only as far as an end line that it adds itself
+    # (tmux/tmux#2659). The shell reads it, as "read" takes nothing past a
+    # line, while a command such as BusyBox's "sed" reads ahead.
+    def read_in_script(query)
+      "{ tmux_status=0; #{query} 2>/dev/null || tmux_status=$?; " \
+        'echo; echo "end:$tmux_status"; } | ' \
+        "while IFS= read -r line; do " \
+        'case $line in (end:*) exit "${line#end:}" ;; esac; ' \
+        "printf '%s\\n' \"$line\"; done"
+    end
 
     # A window name or pane title stays a format while it only looks things up.
     # Anything else, which may come from a folder's name through ERB, is shown
@@ -734,7 +754,8 @@ module Tmuxinator
       return @current_pane if defined?(@current_pane)
 
       if ENV.key?("TMUX")
-        identity = `tmux display-message -p "#{PANE_IDENTITY}"`.chomp
+        command = "tmux display-message -p \"#{PANE_IDENTITY}\""
+        identity = Util.read_tmux(command).first.chomp
       end
       @current_pane = (identity if identity.to_s.start_with?("$"))
     end
@@ -754,8 +775,8 @@ module Tmuxinator
     def utf8_session?(name)
       return false if name.ascii_only? || name.encoding != Encoding::UTF_8
 
-      sessions = `#{tmux} -u ls 2> /dev/null`.dup.
-                 force_encoding(Encoding::UTF_8).scrub
+      output, = Util.read_tmux("#{tmux} -u ls", tmux: tmux, quiet: true)
+      sessions = output.dup.force_encoding(Encoding::UTF_8).scrub
       !(sessions !~ /^#{Regexp.escape(name)}:/)
     end
 
@@ -770,7 +791,7 @@ module Tmuxinator
     def extract_tmux_config
       options_hash = {}
 
-      `#{show_tmux_options}`.
+      Util.read_tmux(show_tmux_options, tmux: show_options_command).first.
         encode("UTF-8", invalid: :replace).
         split("\n").
         map do |entry|

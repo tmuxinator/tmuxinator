@@ -133,7 +133,7 @@ module Tmuxinator
 
       # List of all active tmux sessions
       def active_sessions
-        `tmux list-sessions -F "#S"`.split("\n")
+        Util.read_tmux('tmux list-sessions -F "#S"').first.split("\n")
       end
 
       # Sorted list of all project file basenames, including duplicates.
