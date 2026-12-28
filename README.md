@@ -345,6 +345,11 @@ project:
 
 `tmuxinator local` runs the same hooks as `tmuxinator start`.
 
+tmuxinator runs hooks with `/bin/sh`, not with your `$SHELL`, so write them in
+POSIX shell syntax or call another shell yourself, for example
+`zsh -c '...'`. To run something in every pane, such as activating an
+environment, use `pre_window`.
+
 The `pre_window` option is different: tmuxinator sends it to each pane it
 configures while starting the project. It does not apply to panes or windows
 you create later with tmux (for example with `tmux split-window` or
@@ -468,9 +473,9 @@ For example, `tmuxinator local foo env=dev` sets `@args[0]` to `"foo"` and
 ## Project files are code
 
 Treat a project file like a script. ERB tags are evaluated when the file is
-loaded, and project hooks and pane commands are run in your shell. Only load
-project files that you would be willing to run as a script, including a local
-`.tmuxinator.yml` that came with a directory or repository.
+loaded, project hooks are run by `/bin/sh` and pane commands by the shell in
+the pane. Only load project files that you would be willing to run as a script,
+including a local `.tmuxinator.yml` that came with a directory or repository.
 
 ## Starting a session
 
