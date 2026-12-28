@@ -24,9 +24,8 @@ cd /workspace/pane-titles
   # Set the default path for versions prior to 1.7
   tmux -L interface set-option -t pane-titles default-path /workspace/pane-titles 1>/dev/null
 
-  printf "\033[1;33mWARNING: You have enabled pane titles in your configuration, but the feature is not supported by your version of tmux.
-Please consider upgrading to a version that supports it (tmux >=2.6).
-\033[0m"
+  printf '%s\n' WARNING:\ You\ have\ enabled\ pane\ titles\ in\ your\ configuration,\ but\ the\ feature\ is\ not\ supported\ by\ your\ version\ of\ tmux.'
+'Please\ consider\ upgrading\ to\ a\ version\ that\ supports\ it\ \(tmux\ \>\=2.6\).
 
   # Create windows.
   tmux -L interface new-window default-path /workspace/pane-titles -k -t pane-titles:0 -n editor

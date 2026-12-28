@@ -884,11 +884,12 @@ module Tmuxinator
       yaml["pane_title_format"]
     end
 
+    # Thor decides on the color, as it does for tmuxinator's other colored
+    # messages. The script takes over this process and its output.
     def print_warning(message)
-      yellow = '\033[1;33m'
-      no_color = '\033[0m'
-      msg = "WARNING: #{message}\n"
-      "printf \"#{yellow}#{msg}#{no_color}\""
+      format = Thor::Shell::Color.new.set_color("%s", :yellow, true)
+      "printf '#{format.gsub("\e", '\\\\033')}\\n' " +
+        "WARNING: #{message}".shellescape
     end
 
     def set_window_option(tmux_window_target)
