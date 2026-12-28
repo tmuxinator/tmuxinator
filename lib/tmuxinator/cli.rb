@@ -486,8 +486,8 @@ module Tmuxinator
                               aliases: "-y",
                               desc: "Skip confirmation"
     def stop_all
-      # Only the names are read here, so that a project that is not running
-      # is not loaded before the confirmation prompt
+      # This runs nothing that a project file defines, so that a project that
+      # is not running is not run before the confirmation prompt
       projects = Project.active
 
       unless options[:noconfirm]

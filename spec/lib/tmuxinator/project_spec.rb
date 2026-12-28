@@ -517,12 +517,44 @@ describe Tmuxinator::Project do
         end
 
         ["other", "wemux", "env tmux", "tmux -L a; other", "tmux $(other)",
-         "tmux -L `other`", "x=1 tmux", "tmuxp"].each do |command|
-          it "does not run #{command} to find out" do
+         "tmux -L `other`", "x=1 tmux", "tmuxp", "x=/tmux other #",
+         "$(other)/tmux", "other /tmux", "tmux run-shell other #",
+         "tmux kill-server #", "tmux kill-server", "tmux -L a kill-server",
+         "tmux -L 'a' ls", "tmux -L a # b", "tmux -L -c", "tmux -L",
+         "tmux -c other", "tmux -C", "tmux -D", "tmux -v",
+         "tmux\nother"].each do |command|
+          it "does not run #{command.inspect} to find out" do
             File.write(
               File.join(@dir, "web.yml"),
               YAML.dump("name" => "web", "tmux_command" => command)
             )
+
+            expect(described_class.active).to include(["web", "web"])
+          end
+        end
+
+        ["-c other", "-c 'other' #", "-CC", "run-shell other #",
+         "kill-server"].each do |options|
+          it "does not run tmux #{options} to find out" do
+            File.write(
+              File.join(@dir, "web.yml"),
+              YAML.dump("name" => "web", "tmux_options" => options)
+            )
+
+            expect(described_class.active).to include(["web", "web"])
+          end
+        end
+
+        ["/usr/local/bin/tmux -L web", "~/bin/tmux -2 -u -L web",
+         "$HOME/bin/tmux -L ${USER}", "tmux -f ~/a.conf  -S $HOME/a-b",
+         "tmux -T 256,RGB -l -N -L web "].each do |command|
+          it "asks #{command}" do
+            File.write(
+              File.join(@dir, "web.yml"),
+              YAML.dump("name" => "web", "tmux_command" => command)
+            )
+            expect(Tmuxinator::Config).to receive(:server_sessions).
+              with(command).at_least(:once).and_return(["4", ["web"]])
 
             expect(described_class.active).to include(["web", "web"])
           end

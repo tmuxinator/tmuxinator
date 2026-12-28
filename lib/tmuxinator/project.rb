@@ -61,8 +61,18 @@ module Tmuxinator
       /[.#\\]|\A[=@+-]|\A(?:[!^$]|\{(?:start|last|end|next|previous)\})\z/.
       freeze
 
-    # tmux with options only: no wrapper, and nothing else for a shell to run
-    PLAIN_TMUX = %r{\A(?:[^\s;&|<>()`]*/)?tmux(?:[ \t][^;&|<>()`\n]*)?\z}.freeze
+    # A shell word that expands to nothing but text: "~" and variables may be
+    # in it, but no quotes, "=", "#" or anything else that a shell reads
+    PLAIN_WORD = %r{
+      (?:[\w~./:@%+,-] | \$(?=[A-Za-z_]) | \$\{[A-Za-z_]\w*\})+
+    }x.freeze
+
+    # A command that is known to be tmux with options which only say how to
+    # reach a server. Nothing else may be run just to list projects.
+    PLAIN_TMUX = %r{
+      \A(?:#{PLAIN_WORD}/)?tmux
+      (?:[ \t]+(?:-[2luN] | -[LSfT][ \t]+(?!-)#{PLAIN_WORD}))*[ \t]*\z
+    }x.freeze
 
     attr_reader :yaml, :force_attach, :force_detach, :custom_name,
                 :no_pre_window
