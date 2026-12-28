@@ -229,6 +229,17 @@ module Tmuxinator
         end
       end
 
+      # Thor asks with Ruby's line editor, which writes cursor control codes
+      # even into a pipe, can repeat the question and may show it too late
+      def yes?(question, color = nil)
+        say "#{question} ", color
+        answer = $stdin.gets
+        # Only a terminal shows the line break that ends an answer
+        say "" unless answer && $stdin.tty?
+
+        ["y", "yes"].include?(answer.to_s.strip.downcase)
+      end
+
       def confirm_overwrite(path)
         return unless File.exist?(path)
 

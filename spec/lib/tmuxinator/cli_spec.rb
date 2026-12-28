@@ -437,7 +437,7 @@ describe Tmuxinator::Cli do
       contents = "name: b\nwindows:\n  - one:\n"
       File.write("#{configs}/b.yml", contents)
       allow(FileUtils).to receive(:copy_file).and_call_original
-      allow(Thor::LineEditor).to receive_messages(readline: "y")
+      allow($stdin).to receive_messages(gets: "y")
 
       expect(error("copy", "a", "b")).to eq "Project a doesn't exist!\n"
       expect(File.read("#{configs}/b.yml")).to eq contents
@@ -1327,17 +1327,16 @@ describe Tmuxinator::Cli do
 
           it "overwrites the file after confirmation" do
             ARGV.replace ["new", name, "existing-session"]
-            expect(Thor::LineEditor).to receive(:readline).
-              with(/#{Regexp.escape(project_path)} already exists/, anything).
-              and_return("y")
-            capture_io { cli.start }
+            expect($stdin).to receive(:gets).and_return("y")
+            out, _err = capture_io { cli.start }
+            expect(out).to include "#{project_path} already exists"
             expect(YAML.safe_load(file.string)["name"]).to eq name
           end
 
           ["n", nil].each do |answer|
             it "keeps the file when the answer is #{answer.inspect}" do
               ARGV.replace ["new", name, "existing-session"]
-              allow(Thor::LineEditor).to receive_messages(readline: answer)
+              allow($stdin).to receive_messages(gets: answer)
               expect(File).not_to receive(:open).with(project_path, "w")
               expect { capture_io { cli.start } }.
                 to raise_error(an_instance_of(SystemExit).
@@ -1349,14 +1348,14 @@ describe Tmuxinator::Cli do
             local_path = Tmuxinator::Config::LOCAL_DEFAULTS[0]
             allow(File).to receive(:exist?).with(local_path).and_return(true)
             ARGV.replace ["new", name, "existing-session", "--local"]
-            allow(Thor::LineEditor).to receive_messages(readline: "n")
+            allow($stdin).to receive_messages(gets: "n")
             expect(File).not_to receive(:open).with(local_path, "w")
             expect { capture_io { cli.start } }.to raise_error SystemExit
           end
 
           it "overwrites the file without asking with --force" do
             ARGV.replace ["new", name, "existing-session", "--force"]
-            expect(Thor::LineEditor).not_to receive(:readline)
+            expect($stdin).not_to receive(:gets)
             expect { capture_io { cli.start } }.not_to raise_error
             expect(YAML.safe_load(file.string)["name"]).to eq name
           end
@@ -1688,7 +1687,7 @@ describe Tmuxinator::Cli do
 
     context "new project already exists" do
       before do
-        allow(Thor::LineEditor).to receive_messages(readline: "y")
+        allow($stdin).to receive_messages(gets: "y")
       end
 
       it "prompts user to confirm overwrite" do
@@ -1723,7 +1722,7 @@ describe Tmuxinator::Cli do
       before do
         allow(Tmuxinator::Config).to receive(:project).with("foo") { @foo }
         allow(Tmuxinator::Config).to receive(:project).with("bar") { @bar }
-        allow(Thor::LineEditor).to receive_messages(readline: "y")
+        allow($stdin).to receive_messages(gets: "y")
         allow(Kernel).to receive(:system)
       end
 
@@ -1824,7 +1823,7 @@ describe Tmuxinator::Cli do
     context "with a single argument" do
       before do
         ARGV.replace(["delete", "foo"])
-        allow(Thor::LineEditor).to receive_messages(readline: "y")
+        allow($stdin).to receive_messages(gets: "y")
       end
 
       context "project exists" do
@@ -1864,7 +1863,7 @@ describe Tmuxinator::Cli do
     context "with multiple arguments" do
       before do
         ARGV.replace(["delete", "foo", "bar"])
-        allow(Thor::LineEditor).to receive_messages(readline: "y")
+        allow($stdin).to receive_messages(gets: "y")
       end
 
       context "all projects exist" do
@@ -1911,14 +1910,67 @@ describe Tmuxinator::Cli do
     end
   end
 
+  describe "yes/no questions" do
+    let(:question) { "Are you sure you want to delete foo?(y/n) " }
+
+    before do
+      ARGV.replace(["delete", "foo"])
+      allow(Tmuxinator::Config).to receive_messages(exist?: true)
+    end
+
+    def answer(input, tty:)
+      stdin = StringIO.new(input)
+      allow(stdin).to receive_messages(tty?: tty)
+      original = $stdin
+      $stdin = stdin
+      capture_io { cli.start }.first
+    ensure
+      $stdin = original
+    end
+
+    ["y\n", "yes\n", " YES \n", "y"].each do |input|
+      it "takes #{input.inspect} as yes" do
+        expect(FileUtils).to receive(:rm)
+        expect(answer(input, tty: false)).to eq "#{question}\nDeleted foo\n"
+      end
+    end
+
+    ["n\n", "\n", "yep\n", "any\n", ""].each do |input|
+      it "takes #{input.inspect} as no" do
+        expect(FileUtils).not_to receive(:rm)
+        expect(answer(input, tty: false)).to eq "#{question}\n"
+      end
+    end
+
+    it "leaves the line break to the terminal" do
+      expect(answer("n\n", tty: true)).to eq question
+      expect(answer("", tty: true)).to eq "#{question}\n"
+    end
+
+    it "shows the question before it reads the answer" do
+      output = StringIO.new
+      shown = nil
+      allow($stdin).to receive(:gets) do
+        shown = output.string.dup
+        "n\n"
+      end
+      original = $stdout
+      $stdout = output
+      cli.start
+      expect(shown).to eq question
+    ensure
+      $stdout = original
+    end
+  end
+
   describe "#implode" do
     before do
       ARGV.replace(["implode"])
-      allow(Thor::LineEditor).to receive_messages(readline: "y")
+      allow($stdin).to receive_messages(gets: "y")
     end
 
     it "confirms deletion of all projects" do
-      expect(Thor::LineEditor).to receive(:readline).and_return("y")
+      expect($stdin).to receive(:gets).and_return("y")
       capture_io { cli.start }
     end
 
