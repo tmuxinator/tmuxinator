@@ -315,8 +315,7 @@ module Tmuxinator
     end
 
     def pre
-      pre_config = yaml["pre"]
-      parsed_parameters(pre_config)
+      Tmuxinator::Hooks.commands_from self, "pre"
     end
 
     def attach?
@@ -340,8 +339,7 @@ module Tmuxinator
     end
 
     def post
-      post_config = yaml["post"]
-      parsed_parameters(post_config)
+      Tmuxinator::Hooks.commands_from self, "post"
     end
 
     def tmux
