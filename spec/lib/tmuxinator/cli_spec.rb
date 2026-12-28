@@ -1335,7 +1335,7 @@ describe Tmuxinator::Cli do
           it "overwrites the file without asking with --force" do
             ARGV.replace ["new", name, "existing-session", "--force"]
             expect(Thor::LineEditor).not_to receive(:readline)
-            capture_io { cli.start }
+            expect { capture_io { cli.start } }.not_to raise_error
             expect(YAML.safe_load(file.string)["name"]).to eq name
           end
         end
