@@ -216,6 +216,20 @@ windows:
 
 This takes precedence over the main root option.
 
+### Formats in window names and pane titles
+
+tmux reads window names and pane titles as
+[formats](https://github.com/tmux/tmux/wiki/Formats). tmuxinator leaves a name
+or title as a format when each `#` in it is part of one of these:
+
+- a short alias: `#D`, `#F`, `#H`, `#h`, `#I`, `#P`, `#S`, `#T` or `#W`
+- a variable or user option by name, such as `#{pane_index}` or `#{@project}`
+- `##` for a literal `#`, or `#[` to start a style
+
+If it contains anything else, such as `#(command)`, a condition or a modifier,
+the whole name or title is shown as written. `root` is not affected by this
+rule, and `pane_title_format` has [its own](#pane-titles).
+
 ## Panes
 
 Panes are optional and are children of window entries, but unlike windows, they do not need a name. In the following example, the `editor` window has 2 panes, one running vim, the other guard.
@@ -245,7 +259,7 @@ another size, the layout is scaled to it.
 
 ### Pane Titles
 
-Starting with tmux v2.6 it is possible to give a title to panes. Pane titles will be shown only when `enable_pane_titles: true` is set.
+Starting with tmux v2.6 it is possible to give a title to panes. tmuxinator shows pane titles only when `enable_pane_titles: true` is set.
 
 ```yaml
 enable_pane_titles: true
@@ -257,6 +271,31 @@ windows:
         - editor: vim
         - guard: guard
 ```
+
+`pane_title_format` sets the text of the pane border. tmux reads it as a
+format when each `#` in it is part of one of these:
+
+- a short alias, `##`, `#,`, `#}` or `#[` to start a style
+- a variable or option by name, such as `#{pane_index}`, with at most one
+  length (`=10`), padding (`p10`), `b:`, `d:` or `t:` modifier
+- a condition on a name or on another `#{...}`, such as `#{?pane_active,a,b}`
+- a comparison: `==`, `!=`, `<`, `>`, `<=`, `>=`, `||` or `&&`
+
+With anything else, such as `#(command)`, the whole value is shown as text
+instead (tmux still applies styles and time codes such as `%H` to it). If you
+need such a format, leave `enable_pane_titles` off and set
+`pane-border-status` and `pane-border-format` in your `tmux.conf`. The shell
+does not expand `pane_title_format`: use ERB for environment variables, for
+example `<%= ENV["USER"] %>`.
+
+### Settings that reach the shell
+
+In `socket_name` and `socket_path`, `~` at the start and `$VAR` or `${VAR}` are
+expanded by the shell, and everything else is taken as written. `tmux_command`,
+`tmux_options`, `cli_args`, `rbenv`, `rvm`, `pre`, `post`, `pre_window`,
+`pre_tab`, the project hooks and the commands of windows and panes are run by
+the shell as they are. Do not build them from a folder name or anything else
+that someone else chose.
 
 ### Focus Pane
 

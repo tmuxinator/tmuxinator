@@ -27,7 +27,7 @@ if [ "$?" -eq 127 ]; then
 
   <%- windows.each do |window| -%>
 
-  # Window "<%= window.name %>"
+  # Window "<%= window.name.to_s.tr("\n", " ") %>"
     <% if window.synchronize_before? %>
   <%= window.tmux_synchronize_panes %>
     <% end %>

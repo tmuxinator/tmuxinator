@@ -482,6 +482,225 @@ describe Tmuxinator::Project do
     end
   end
 
+  describe "roots with \"#\", which tmux reads as a format" do
+    def rooted_project(root, window_root = "sub", options = {})
+      project = described_class.new(
+        {
+          "name" => "sample",
+          "root" => root,
+          "windows" => [
+            { "#W" => { "root" => window_root,
+                        "panes" => [{ "#H" => "ls" }, "ls"] } },
+          ],
+        },
+        options
+      )
+      allow(project).to receive(:`).and_return("")
+      project
+    end
+
+    def stub_tmux(output)
+      allow(Tmuxinator::Doctor).to receive(:installed?).and_return(true)
+      allow(Tmuxinator::Config).to receive(:`).with("tmux -V").
+        and_return("tmux #{output}\n")
+    end
+
+    # The directory each command in the script hands to tmux
+    def start_directories(script)
+      lines = script.lines.map(&:strip)
+      lines.grep(/\Atmux (new-window|splitw) /).map do |line|
+        words = line.shellsplit
+        words[words.index("-c") + 1]
+      end
+    end
+
+    ["1.9", "2.1", "2.6", "3.0a", "3.1c", "3.2a", "3.6b", "3.8", "master",
+     "next-3.9", "openbsd-7.8"].each do |tmux|
+      context "tmux #{tmux}" do
+        before { stub_tmux(tmux) }
+
+        {
+          "/a/#(date)" => "/a/##(date)",
+          "/a/\#{pid} b" => "/a/\#\#{pid} b",
+          "/a/##" => "/a/####",
+          "/a/a#,b" => "/a/a##,b",
+          "/a/it's \"#S\";" => "/a/it's \"##S\"\\;",
+        }.each do |root, argument|
+          it "escapes the project root #{root}" do
+            project = rooted_project(root)
+
+            expect(project.tmux_root.shellsplit).to eq [argument]
+          end
+
+          it "escapes a window root under #{root}" do
+            directories = start_directories(rooted_project(root).render)
+
+            expect(directories.size).to eq 2
+            semi = ";" if root.end_with?(";")
+            expected = "#{argument.delete_suffix('\\;')}#{semi}/sub"
+            expect(directories.uniq).to eq [expected]
+          end
+        end
+
+        it "leaves the shell's directory, window name and pane title alone" do
+          script = rooted_project("/a/#S").render
+
+          expect(script).to include("cd #{'/a/#S'.shellescape}\n")
+          expect(script).to include("-n #{'#W'.shellescape}")
+          if Tmuxinator::Config.version >= 2.6
+            expect(script).to include("-T #{'#H'.shellescape}")
+          end
+        end
+      end
+    end
+
+    { "1.9" => "##[x]", "3.1c" => "##[x]", "3.2a" => "#[x]",
+      "master" => "#[x]", "openbsd-7.8" => "#[x]" }.each do |tmux, run|
+      it "passes a \"#\" before \"[\" as tmux #{tmux} reads it" do
+        stub_tmux(tmux)
+
+        expect(rooted_project("/a/#[x]").tmux_root.shellsplit).
+          to eq ["/a/#{run}"]
+      end
+    end
+
+    ["1.5", "1.7", "1.8"].each do |tmux|
+      it "does not double \"#\" for tmux #{tmux}" do
+        stub_tmux(tmux)
+        project = rooted_project("/a/##S", "#H")
+
+        expect(project.tmux_root.shellsplit).to eq ["/a/##S"]
+        expect(project.windows.first.tmux_root.shellsplit).to eq ["/a/##S/#H"]
+      end
+    end
+
+    it "escapes the roots of windows appended to a session" do
+      stub_tmux("3.8")
+      allow_any_instance_of(described_class).
+        to receive(:tmux_has_session?).and_return(true)
+      allow_any_instance_of(described_class).
+        to receive_messages(current_session_name: "here", current_pane: nil,
+                            last_window_index: 0)
+      project = rooted_project("/a/#S", "#H", append: true)
+
+      expect(start_directories(project.render).uniq).to eq ["/a/##S/##H"]
+    end
+  end
+
+  describe "window names and pane titles, which tmux reads as formats" do
+    def labeled_project(label)
+      project = described_class.new(
+        "name" => "sample",
+        "enable_pane_titles" => true,
+        "windows" => [{ label => { "panes" => [{ label => "ls" }] } }]
+      )
+      allow(project).to receive(:`).and_return("")
+      project
+    end
+
+    # The window names and pane titles that tmux gets
+    def labels(label)
+      lines = labeled_project(label).render.lines.map(&:strip)
+      options = { "new-session" => "-n", "new-window" => "-n",
+                  "select-pane" => "-T" }
+      lines.grep(/\Atmux (new-session|new-window|select-pane) /).map do |line|
+        words = line.shellsplit
+        option = words.index(options[words[1]])
+        [words[1], words[option + 1]] if option
+      end.compact.to_h
+    end
+
+    def stub_version(version)
+      allow(Tmuxinator::Config).to receive(:version).and_return(version)
+    end
+
+    def all_of(value)
+      { "new-session" => value, "new-window" => value, "select-pane" => value }
+    end
+
+    simple = [
+      "#H", "#h:#S", "#D#F#I#P#T#W", "\#{pane_index}: \#{@my-option}", "C##",
+      "#[fg=red]#H", "#[bold]x", "plain;"
+    ]
+    escaped = {
+      "app#(date)" => "app##(date)",
+      "\#{E:\#{l:##}(date)}" => "#\#{E:#\#{l:####}(date)}",
+      "\#{?pane_active,a,b}" => "#\#{?pane_active,a,b}",
+      "\#{=3:pane_title}" => "#\#{=3:pane_title}",
+      "###(date)" => "######(date)",
+      "#H #(date)" => "##H ##(date)",
+      "#[fg=#(date)]" => "##[fg=##(date)]",
+      "C#" => "C##",
+      "C# dev;" => "C## dev;",
+      "#x" => "##x",
+    }
+
+    [2.7, 2.9, 3.1, 3.4, 3.8, Float::INFINITY].each do |version|
+      context "tmux #{version}" do
+        before { stub_version(version) }
+
+        simple.each do |label|
+          it "keeps #{label} a format" do
+            expected = label.sub(/;\z/) { "\\;" }
+
+            expect(labels(label)).to eq all_of(expected)
+          end
+        end
+
+        escaped.each do |label, argument|
+          # tmux 3.2 and later keep a "#" before "[" as written
+          next if label.start_with?("#[") && version >= 3.2
+
+          it "shows #{label} as written" do
+            expected = argument.sub(/;\z/) { "\\;" }
+
+            expect(labels(label)).to eq all_of(expected)
+          end
+        end
+      end
+    end
+
+    it "escapes inside a style for tmux 3.2 and later" do
+      stub_version(3.4)
+
+      expect(labels("#[fg=#(date)]")).to eq all_of("#[fg=##(date)]")
+    end
+
+    it "does not double \"#\" in a window name for tmux 3.0" do
+      stub_version(3.0)
+
+      expect(labels("a#(date)")).to eq(
+        "new-session" => "a#(date)", "new-window" => "a#(date)",
+        "select-pane" => "a##(date)"
+      )
+    end
+
+    it "does not double \"#\" for tmux 2.6" do
+      stub_version(2.6)
+
+      expect(labels("a#(date)")).to eq all_of("a#(date)")
+    end
+  end
+
+  describe "a window name with a line break" do
+    ["tmux", "wemux"].each do |command|
+      it "stays inside the script's comment with #{command}" do
+        project = described_class.new(
+          "name" => "sample",
+          "tmux_command" => command,
+          "windows" => [{ "one\ntouch ran\r\ntouch ran" => "ls" }]
+        )
+        allow(project).to receive(:`).and_return("")
+        allow(Tmuxinator::Config).to receive(:version).and_return(3.4)
+
+        comment = project.render.lines.grep(/# Window /).map(&:strip)
+
+        name = project.windows.first.name.tr("\n", " ")
+        expect(comment).to eq ["# Window \"#{name}\""]
+      end
+    end
+  end
+
   describe "#tmux_has_session?" do
     context "no active sessions" do
       before do
@@ -753,6 +972,38 @@ describe Tmuxinator::Project do
 
       it "gets the socket path" do
         expect(project.socket).to eq " -S /tmp"
+      end
+    end
+
+    # The words the shell passes to tmux for the socket option
+    def words(setting, value, env = {})
+      project.yaml.delete("socket_name")
+      project.yaml.delete("socket_path")
+      project.yaml[setting] = value
+      script = "printf '%s\\0'#{project.socket}"
+      IO.popen([env, "/bin/sh", "-c", script], &:read).split("\0")
+    end
+
+    ["socket_name", "socket_path"].each do |setting|
+      it "expands ~ and variables in #{setting}, each to one word" do
+        env = { "HOME" => "/home/a b", "SOCK" => "x y" }
+
+        expect(words(setting, "~/s", env).last).to eq "/home/a b/s"
+        expect(words(setting, "$HOME/${SOCK}-1", env).last).
+          to eq "/home/a b/x y-1"
+      end
+
+      it "takes everything else in #{setting} as written" do
+        Dir.mktmpdir do |directory|
+          marker = "#{directory}/ran"
+          ["$(touch #{marker})", "`touch #{marker}`", "x;touch #{marker}",
+           "x | touch #{marker}", "x\ntouch #{marker}",
+           "${X:-$(touch #{marker})}", "$((1+1))", "a b", "\"q\"", "*",
+           "a\\b"].each do |value|
+            expect(words(setting, value)[1..]).to eq [value]
+          end
+          expect(File.exist?(marker)).to be false
+        end
       end
     end
   end
@@ -1557,6 +1808,68 @@ describe Tmuxinator::Project do
         expect(project.tmux_set_pane_title_format("x")).to eq(
           'tmux set-window-option -t x pane-border-format " [ #T ] "'
         )
+      end
+    end
+
+    # The format tmux receives for a configured pane_title_format
+    def border_format(value)
+      project.yaml["pane_title_format"] = value
+      command = project.tmux_set_pane_title_format("x")
+      argument = command.split("pane-border-format ", 2).last
+      IO.popen(["/bin/sh", "-c", "printf '%s' #{argument}"], &:read)
+    end
+
+    context "pane_title_format and the shell" do
+      it "passes shell syntax on as written" do
+        Dir.mktmpdir do |directory|
+          marker = "#{directory}/ran"
+          ["$(touch #{marker})", "`touch #{marker}`", "\"; touch #{marker}; \"",
+           "$HOME \\ !"].each do |value|
+            expect(border_format(value)).to eq value
+          end
+          expect(File.exist?(marker)).to be false
+        end
+      end
+    end
+
+    context "pane_title_format and tmux formats" do
+      before { allow(project).to receive(:tmux_version).and_return(3.4) }
+
+      [
+        "\#{pane_index}: \#{pane_title}", "#[fg=green]#T#[default] ##",
+        "\#{?pane_active,#[bold]\#{pane_title}#,x#},-}", "\#{=-10:pane_title}",
+        "\#{b:pane_current_path} \#{@note} \#{status-left}",
+        "\#{?\#{==:\#{host},a},a,b}"
+      ].each do |value|
+        it "keeps #{value} as a format" do
+          expect(border_format(value)).to eq value
+        end
+      end
+
+      {
+        "#(id)" => "##(id)",
+        "a #[fg=red]#(id)" => "a #[fg=red]##(id)",
+        "\#{E:pane_current_path}" => "#\#{E:pane_current_path}",
+        "\#{T:@a}" => "#\#{T:@a}",
+        "\#{s/a/b/:pane_title}" => "#\#{s/a/b/:pane_title}",
+        "\#{e|+:1,2}" => "#\#{e|+:1,2}",
+        "\#{?#(id),a,b}" => "#\#{?##(id),a,b}",
+        "###(id)" => "######(id)",
+      }.each do |value, shown|
+        it "shows #{value} as written" do
+          expect(border_format(value)).to eq shown
+        end
+      end
+    end
+
+    context "invalid pane_title_position" do
+      it "prints the warning without running the value" do
+        project.yaml["pane_title_position"] = "$(echo ran)`echo ran`%s"
+
+        script = project.pane_title_position_not_valid_warning
+
+        expect(IO.popen(["/bin/sh", "-c", script], &:read)).
+          to include "'??echo ran??echo ran??s'"
       end
     end
   end
