@@ -51,6 +51,8 @@ module Tmuxinator
     end
     private_class_method :yaml_plain?
 
+    # What a newer client says of a server too old to answer it
+    TOO_OLD_SERVER = "server version is too old for client"
     OLD_SERVER_MSG =
       "The running tmux server is older than the tmux client. Restart it by " \
       "running `%s kill-server` in this shell; this ends all sessions on " \
@@ -63,7 +65,7 @@ module Tmuxinator
     # server is too old for a client that would hang on it.
     def self.read_tmux(*command, tmux: "tmux", quiet: false)
       output, errors, status = run_to_files(*command)
-      if errors.include?("server version is too old for client") &&
+      if errors.include?(TOO_OLD_SERVER) &&
          hanging_client?(tmux)
         Kernel.abort(format(OLD_SERVER_MSG, tmux))
       end
@@ -72,10 +74,23 @@ module Tmuxinator
       [output, status]
     end
 
+    # Like read_tmux, for a question that tmuxinator can do without: it shows
+    # nothing and never stops, and returns what is written to stderr too.
+    def self.query_tmux(command)
+      output, errors, status = run_to_files(command)
+      [output, status, errors]
+    end
+
+    # What +tmux+, a tmux command, prints for "-V". It gets no input, as a
+    # wrapper may wait for some.
+    def self.version_output(tmux)
+      run_to_files("#{tmux} -V", in: File::NULL).first
+    end
+
     # The output goes to files, not pipes: a server older than 3.2 keeps the
     # pipe of a 3.2 to 3.5a client open, so reading it never ends
     # (tmux/tmux#2659).
-    def self.run_to_files(*command)
+    def self.run_to_files(*command, **redirects)
       # "system" runs a string without shell characters itself, which fails for
       # a "tmux_command" such as "command tmux". The second "sh" is the name
       # that the shell gives itself in its errors.
@@ -83,7 +98,7 @@ module Tmuxinator
 
       Tempfile.create("tmuxinator") do |out|
         Tempfile.create("tmuxinator") do |err|
-          system(*command, out: out, err: err)
+          system(*command, **redirects, out: out, err: err)
           status = $?
           [File.read(out.path), File.binread(err.path), status]
         end
@@ -94,7 +109,7 @@ module Tmuxinator
     # an old server, and work with it in part, so they carry on. One whose
     # version cannot be read is taken to be one that hangs.
     def self.hanging_client?(tmux)
-      output, = run_to_files("#{tmux} -V")
+      output = version_output(tmux)
       version = output[/\Atmux (?:next-)?(master|\d+\.\d+)/, 1]
       version.nil? || version.to_f.between?(3.2, 3.5)
     end

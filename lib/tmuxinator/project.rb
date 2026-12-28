@@ -139,7 +139,7 @@ module Tmuxinator
       # The running session that a file named like one belongs to
       def listed_session(config, sessions)
         stored = SessionName.stored(SessionName.rewrite(config)) do
-          Config.version
+          Config.server_version
         end
         sessions.detect { |session| [config, stored].include?(session) }
       end
@@ -161,7 +161,9 @@ module Tmuxinator
         name = yaml["project_name"] || yaml["name"]
         return if name.nil? || name.to_s.strip.empty?
 
-        SessionName.stored(SessionName.rewrite(name.to_s)) { Config.version }
+        SessionName.stored(SessionName.rewrite(name.to_s)) do
+          Config.server_version
+        end
       rescue SyntaxError, StandardError
         nil
       end
@@ -294,9 +296,9 @@ module Tmuxinator
     def tmux_new_session_name
       session = name.shellsplit.join
       return tmux_session_name unless session.include?("#") &&
-                                      tmux_version >= 2.7
+                                      server_version >= 2.7
 
-      TmuxArgument.escape_format(session, tmux_version).shellescape
+      TmuxArgument.escape_format(session, server_version).shellescape
     end
 
     # The project root as an argument to tmux
@@ -308,15 +310,16 @@ module Tmuxinator
     # and later read as a format. Before 1.8 it is the value of "default-path".
     def tmux_start_directory(path)
       return TmuxArgument.escape_shellescaped(path) unless
-        path.include?("#") && tmux_version >= 1.9
+        path.include?("#") && server_version >= 1.9
 
-      TmuxArgument.escape_format(path.shellsplit.join, tmux_version).shellescape
+      path = path.shellsplit.join
+      TmuxArgument.escape_format(path, server_version).shellescape
     end
 
     # A window name, escaped for the shell, as the argument to "-n", which
     # tmux 2.7 to 2.9 and 3.1 and later read as a format
     def tmux_window_name(name)
-      version = tmux_version
+      version = server_version
       expanded = version >= 3.1 || (version >= 2.7 && version < 3.0)
 
       tmux_label(name, expanded)
@@ -325,7 +328,7 @@ module Tmuxinator
     # A pane title, escaped for the shell, as the argument to "select-pane -T",
     # which tmux 2.7 and later read as a format
     def tmux_pane_title(title)
-      tmux_label(title, tmux_version >= 2.7)
+      tmux_label(title, server_version >= 2.7)
     end
 
     def append?
@@ -366,6 +369,27 @@ module Tmuxinator
 
     def tmux_command
       yaml["tmux_command"] || "tmux"
+    end
+
+    # The version of the tmux that this project runs, which decides what the
+    # script may ask of tmux. Asked once, as asking runs a command or two. If
+    # neither "tmux_command" nor "tmux" tells, write for the newest.
+    def tmux_version
+      @tmux_version ||=
+        Tmuxinator::Config.version(tmux_command) ||
+        (Tmuxinator::Config::TMUX_MASTER_VERSION if yaml["tmux_command"])
+    end
+
+    def default_path_option
+      Tmuxinator::Config.default_path_option(tmux_version)
+    end
+
+    # Pane titles need tmux 2.6 both in the client, which has to know the
+    # option, and in the server, which has to take it. Without a tmux_command,
+    # the client is "tmux", and it alone decides.
+    def pane_titles_supported?
+      tmux_version >= 2.6 &&
+        (!yaml["tmux_command"] || server_version >= 2.6)
     end
 
     def tmux_startup_pane_command
@@ -697,7 +721,7 @@ module Tmuxinator
       return TmuxArgument.escape_shellescaped(label) unless
         expanded && !TmuxArgument.simple_format?(text)
 
-      TmuxArgument.escape_format(text, tmux_version).shellescape
+      TmuxArgument.escape_format(text, server_version).shellescape
     end
 
     # The rows and columns of the controlling terminal, if there is one
@@ -723,7 +747,7 @@ module Tmuxinator
     def stored_form(session, listed: true)
       return session if append?
 
-      SessionName.stored(session, listed: listed) { tmux_version }
+      SessionName.stored(session, listed: listed) { server_version }
     end
 
     # The session name as a target has to give it
@@ -740,7 +764,7 @@ module Tmuxinator
       special = session.start_with?("=", "@", "%") ||
                 ["~", "{marked}", "{mouse}"].include?(session) ||
                 session.include?("\\") || stored_form(session).include?("\\")
-      special && tmux_version >= 2.1
+      special && server_version >= 2.1
     end
 
     # Whether to target the current session by its ID, which finds it whatever
@@ -764,9 +788,13 @@ module Tmuxinator
       current_pane.split.first
     end
 
-    # Asking tmux runs two commands, and every exact target needs the answer
-    def tmux_version
-      @tmux_version ||= Tmuxinator::Config.version
+    # How names and formats are read and stored is up to the running server,
+    # which may not be of the version of tmux_command. --append asks the current
+    # session's server.
+    def server_version
+      @server_version ||= Tmuxinator::Config.server_version(
+        show_options_command, client: tmux_version
+      )
     end
 
     # When the locale is not UTF-8, `tmux ls` replaces non-ASCII characters
@@ -833,7 +861,7 @@ module Tmuxinator
       format = if TmuxArgument.border_format?(format)
                  TmuxArgument.escape(format)
                else
-                 TmuxArgument.escape_format(format, tmux_version)
+                 TmuxArgument.escape_format(format, server_version)
                end
       # Double quotes keep the script readable where the shell changes nothing
       format =~ /["`$\\]/ ? format.shellescape : "\"#{format}\""

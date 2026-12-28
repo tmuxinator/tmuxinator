@@ -2,6 +2,7 @@
 
 require "pry"
 require "simplecov"
+require "tmpdir"
 
 SimpleCov.start do
   if ENV["CI"]
@@ -25,6 +26,11 @@ require "factory_bot"
 ENV.delete("TMUXINATOR_CONFIG")
 ENV.delete("XDG_CONFIG_HOME")
 
+# Nor must a tmux server that they are running
+ENV.delete("TMUX")
+NO_TMUX_SERVER = Dir.mktmpdir
+ENV["TMUX_TMPDIR"] = NO_TMUX_SERVER
+
 FactoryBot.find_definitions
 
 # Custom Matchers
@@ -32,6 +38,8 @@ require_relative "matchers/pane_matcher"
 
 RSpec.configure do |config|
   config.order = "random"
+
+  config.after(:suite) { FileUtils.remove_entry(NO_TMUX_SERVER) }
 
   # The size of the terminal running the specs must not change a script
   config.before { allow(IO).to receive(:console).and_return(nil) }

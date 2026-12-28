@@ -132,7 +132,7 @@ module Tmuxinator
     end
 
     def tmux_new_window_command
-      path = root? ? "#{Tmuxinator::Config.default_path_option} #{tmux_root}" : nil
+      path = root? ? "#{project.default_path_option} #{tmux_root}" : nil
       "#{project.tmux} new-window #{path} -k -t #{tmux_window_target} #{tmux_window_name_option}"
     end
 

@@ -54,6 +54,25 @@ describe Tmuxinator::Util do
     end
   end
 
+  describe ".query_tmux" do
+    it "returns the output, the status and what is written to stderr" do
+      command = "echo one; echo oops >&2; exit 3"
+
+      output, status, errors = described_class.query_tmux(command)
+
+      expect(output).to eq("one\n")
+      expect(status.exitstatus).to eq(3)
+      expect(errors).to eq("oops\n")
+    end
+
+    it "shows nothing and carries on where the server is too old" do
+      command = "echo '#{described_class::TOO_OLD_SERVER}' >&2; exit 1"
+
+      expect { described_class.query_tmux(command) }.
+        not_to output.to_stderr_from_any_process
+    end
+  end
+
   describe ".read_tmux" do
     def read(command, **options)
       described_class.read_tmux(command, **options)
