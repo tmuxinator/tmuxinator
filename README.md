@@ -602,6 +602,10 @@ the snapshots with:
 UPDATE_SNAPSHOTS=1 bundle exec rake interface
 ```
 
+## Accessibility
+
+See [ACCESSIBILITY.md](https://github.com/tmuxinator/tmuxinator/blob/master/ACCESSIBILITY.md) for what helps, the known limits and how to report a problem.
+
 ## Star History
 
 <a href="https://www.star-history.com/?repos=tmuxinator%2Ftmuxinator&type=date&legend=top-left">
