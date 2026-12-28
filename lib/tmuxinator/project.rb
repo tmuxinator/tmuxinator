@@ -590,6 +590,24 @@ module Tmuxinator
         "{ echo #{APPEND_REFUSED.shellescape} >&2; exit 1; }"
     end
 
+    # A script line for attaching from inside tmux. It switches the current
+    # client to the project session when the project's tmux command reaches
+    # the client's server, and otherwise says how to attach to the session on
+    # its own server. The first field of $TMUX is the socket of the client's
+    # server, and a tmux server reports its socket as socket_path (tmux 2.2
+    # and later). Where tmux cannot report it, switch-client runs as before.
+    def tmux_attach_inside_command
+      socket = "$(#{tmux} display-message -p '\#{socket_path}' 2>/dev/null)"
+      hint = "The session was started on another tmux server. Attach to it " \
+             "with: TMUX= #{tmux} attach-session -t #{tmux_session_argument}"
+      switch = "#{tmux} -u switch-client -t #{tmux_session_argument}"
+      "tmux_socket=#{socket}; " \
+        'if [ -n "$tmux_socket" ] && ' \
+        '[ "$tmux_socket" != "${TMUX%,*,*}" ]; ' \
+        "then printf '%s\\n' #{hint.shellescape} >&2; " \
+        "else #{switch}; fi"
+    end
+
     def tmux_kill_session_command
       "#{tmux} kill-session -t #{tmux_session_argument}"
     end
