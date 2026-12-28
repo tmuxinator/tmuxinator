@@ -8,6 +8,10 @@ describe "tmuxinator.gemspec" do
     Gem::Specification.load(path)
   end
 
+  it "has a description that differs from the summary" do
+    expect(gemspec.description).not_to eq gemspec.summary
+  end
+
   it "packages the license" do
     expect(gemspec.files).to include("LICENSE")
   end
