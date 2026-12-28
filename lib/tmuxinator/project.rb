@@ -61,6 +61,17 @@ module Tmuxinator
       /[.#\\]|\A[=@+-]|\A(?:[!^$]|\{(?:start|last|end|next|previous)\})\z/.
       freeze
 
+    # A word that a shell takes as it is, but for "~". It has no variables, as
+    # one that is empty or has a space in it, like IFS, makes other words of it
+    PLAIN_WORD = %r{[\w~./:@%+,-]+}.freeze
+
+    # A command that is known to be tmux with options which only say how to
+    # reach a server. Nothing else may be run just to list projects.
+    PLAIN_TMUX = %r{
+      \A(?:#{PLAIN_WORD}/)?tmux
+      (?:[ \t]+(?:-[2luN] | -[LSfT][ \t]+(?!-)#{PLAIN_WORD}))*[ \t]*\z
+    }x.freeze
+
     attr_reader :yaml, :force_attach, :force_detach, :custom_name,
                 :no_pre_window
 
@@ -99,21 +110,55 @@ module Tmuxinator
       # in Config.configs. The other files are only read for the name they
       # give, and only if they have no ERB, so that a project that is not
       # running is not run before the confirmation prompt. A session is listed
-      # once, for the first file of it in this order.
+      # once, for the first file of it in this order. Projects with a tmux
+      # server of their own come last.
       def active
+        own_server = on_own_server(Config.config_file_basenames)
         sessions = Config.active_sessions
-        named = Config.configs(active: true, stored_names: true)
+        named = Config.configs(active: true, stored_names: true) -
+                own_server.keys
         pairs = named.map do |config|
           name = plain_session_name(config)
           [config, name || listed_session(config, sessions)]
         end
         unless sessions.empty?
-          (Config.config_file_basenames.uniq - named).each do |config|
+          others = Config.config_file_basenames.uniq - named - own_server.keys
+          others.each do |config|
             session = plain_session_name(config)
             pairs << [config, session] if session && sessions.include?(session)
           end
         end
-        pairs.select { |_, session| sessions.include?(session) }.uniq(&:last)
+        pairs.select { |_, session| sessions.include?(session) }.uniq(&:last) +
+          own_server.compact.uniq(&:last).
+          map { |config, (_, session)| [config, session] }
+      end
+
+      # The projects among +configs+ whose tmux commands reach another server
+      # than plain "tmux" does, each with the process ID of that server and the
+      # project's session there, or nil if it is not running. A file with ERB,
+      # or with another command than tmux as its "tmux_command", is not run to
+      # find out, and counts as one that uses plain "tmux".
+      def on_own_server(configs)
+        projects = configs.uniq.to_h do |config|
+          [config, plain_project(config)]
+        end
+        projects.select! { |_, project| project && project.tmux != "tmux" }
+        return {} if projects.empty?
+
+        default_server, = Config.server_sessions("tmux")
+        servers = Hash.new do |known, tmux|
+          known[tmux] = Config.server_sessions(tmux)
+        end
+        # Options such as "-f" do not lead to another server
+        projects.reject! do |_, project|
+          server, = servers[project.tmux]
+          server && server == default_server
+        end
+        projects.transform_values do |project|
+          server, sessions = servers[project.tmux]
+          session = project.stored_session_name if server
+          [server, session] if session && sessions.include?(session)
+        end
       end
 
       def stop_all(configs = active.map(&:first))
@@ -149,14 +194,8 @@ module Tmuxinator
       # code; a project whose name differs from its file name and that uses
       # ERB is left to `tmuxinator stop <project>`.
       def plain_session_name(config)
-        path = Config.project(config)
-        return unless path && File.file?(path)
-
-        content = File.read(path)
-        return if content.include?("<%")
-
-        yaml = YAML.safe_load(content, aliases: true)
-        return unless yaml.is_a?(Hash)
+        yaml = plain_yaml(config)
+        return unless yaml
 
         name = yaml["project_name"] || yaml["name"]
         return if name.nil? || name.to_s.strip.empty?
@@ -166,6 +205,31 @@ module Tmuxinator
         end
       rescue SyntaxError, StandardError
         nil
+      end
+
+      # A project whose tmux can be asked for its sessions, or nil if finding
+      # out would run its ERB or another command than tmux
+      def plain_project(config)
+        yaml = plain_yaml(config)
+        return unless yaml
+
+        project = new(yaml)
+        command = "#{project.tmux_command}#{project.tmux_options}"
+        project if command.match?(PLAIN_TMUX)
+      rescue SyntaxError, StandardError
+        nil
+      end
+
+      # The content of a project file, or nil if it has ERB or is not a map
+      def plain_yaml(config)
+        path = Config.project(config)
+        return unless path && File.file?(path)
+
+        content = File.read(path)
+        return if content.include?("<%")
+
+        yaml = YAML.safe_load(content, aliases: true)
+        yaml if yaml.is_a?(Hash)
       end
     end
 

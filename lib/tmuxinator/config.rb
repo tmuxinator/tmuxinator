@@ -161,6 +161,16 @@ module Tmuxinator
         Util.read_tmux('tmux list-sessions -F "#S"').first.split("\n")
       end
 
+      # The process ID of the server that +tmux+, a command with its options,
+      # talks to, and the names of its sessions. The ID is nil without a server
+      # or session, and empty if tmux is too old to tell.
+      def server_sessions(tmux)
+        query = "#{tmux} list-sessions -F '\#{pid} #S'"
+        sessions = Util.query_tmux(query).first.split("\n").
+                   map { |line| line.partition(" ") }
+        [sessions.first&.first, sessions.map(&:last)]
+      end
+
       # Sorted list of all project file basenames, including duplicates.
       #
       # @param active filter configs by active project sessions
@@ -169,14 +179,12 @@ module Tmuxinator
       # @return [Array<String>] list of project names
       def configs(active: nil, stored_names: false)
         configs = config_file_basenames
+        return configs if active.nil?
 
-        if active == true
-          configs &= running_names(configs, stored_names)
-        elsif active == false
-          configs -= running_names(configs, stored_names)
-        end
-
-        configs
+        own_server = Project.on_own_server(configs)
+        running = running_names(configs, stored_names) - own_server.keys +
+                  own_server.compact.keys
+        active ? configs & running : configs - running
       end
 
       # List the names of all config files relative to the config directory.
