@@ -1,1 +1,0 @@
-- Show in the README how to name a local project after its directory

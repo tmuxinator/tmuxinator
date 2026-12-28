@@ -1,1 +1,0 @@
-- Stop projects even if a window command is invalid
