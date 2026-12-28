@@ -46,7 +46,7 @@ module Tmuxinator
     # any/all Thor commands we want to insure get passed through to Thor.start.
     # The latter is the superset of the Thor commands and any tmuxinator
     # commands, defined in COMMANDS, above.
-    THOR_COMMANDS = %w[-v help].freeze
+    THOR_COMMANDS = %w[-v --version help].freeze
     RESERVED_COMMANDS = (COMMANDS.keys + THOR_COMMANDS).map(&:to_s).freeze
 
     # thor 1.5 adds a "tree" command, with -t and --tree. Drop them, so that
@@ -634,7 +634,7 @@ module Tmuxinator
     end
 
     desc "version", COMMANDS[:version]
-    map "-v" => :version
+    map %w[-v --version] => :version
 
     def version
       say "tmuxinator #{Tmuxinator::VERSION}"

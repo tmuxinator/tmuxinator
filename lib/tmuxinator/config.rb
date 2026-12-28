@@ -214,8 +214,10 @@ module Tmuxinator
         options[:force_detach] ||= false
         project_config = options.fetch(:project_config, false)
         # A name without a project file of its own may be that of the local
-        # project, which only reading that file can tell
-        ask_local = name && !project_config && local? && !exist?(name: name)
+        # project, which only reading that file can tell. A word that begins
+        # with "-" is an unknown option, never the name of the local project
+        ask_local = name && !name.start_with?("-") && !project_config &&
+                    local? && !exist?(name: name)
         project_file = if valid_project_config?(project_config)
                          project_config
                        elsif ask_local || valid_local_project?(name)
