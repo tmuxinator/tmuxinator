@@ -522,7 +522,9 @@ describe Tmuxinator::Project do
          "tmux kill-server #", "tmux kill-server", "tmux -L a kill-server",
          "tmux -L 'a' ls", "tmux -L a # b", "tmux -L -c", "tmux -L",
          "tmux -c other", "tmux -C", "tmux -D", "tmux -v",
-         "tmux\nother"].each do |command|
+         "tmux\nother", "sh${IFS}/other/tmux", "sh$IFS/other/tmux",
+         "$HOME/bin/tmux", "tmux -L ${USER}", "tmux -S $HOME/a",
+         "tmux -L $UNSET kill-server"].each do |command|
           it "does not run #{command.inspect} to find out" do
             File.write(
               File.join(@dir, "web.yml"),
@@ -534,7 +536,8 @@ describe Tmuxinator::Project do
         end
 
         ["-c other", "-c 'other' #", "-CC", "run-shell other #",
-         "kill-server"].each do |options|
+         "kill-server", "-L x${IFS}new-session${IFS}-d${IFS}/other",
+         "-f $HOME/a.conf"].each do |options|
           it "does not run tmux #{options} to find out" do
             File.write(
               File.join(@dir, "web.yml"),
@@ -546,7 +549,7 @@ describe Tmuxinator::Project do
         end
 
         ["/usr/local/bin/tmux -L web", "~/bin/tmux -2 -u -L web",
-         "$HOME/bin/tmux -L ${USER}", "tmux -f ~/a.conf  -S $HOME/a-b",
+         "tmux -f ~/a.conf  -S /tmp/a-b",
          "tmux -T 256,RGB -l -N -L web "].each do |command|
           it "asks #{command}" do
             File.write(

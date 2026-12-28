@@ -61,11 +61,9 @@ module Tmuxinator
       /[.#\\]|\A[=@+-]|\A(?:[!^$]|\{(?:start|last|end|next|previous)\})\z/.
       freeze
 
-    # A shell word that expands to nothing but text: "~" and variables may be
-    # in it, but no quotes, "=", "#" or anything else that a shell reads
-    PLAIN_WORD = %r{
-      (?:[\w~./:@%+,-] | \$(?=[A-Za-z_]) | \$\{[A-Za-z_]\w*\})+
-    }x.freeze
+    # A word that a shell takes as it is, but for "~". It has no variables, as
+    # one that is empty or has a space in it, like IFS, makes other words of it
+    PLAIN_WORD = %r{[\w~./:@%+,-]+}.freeze
 
     # A command that is known to be tmux with options which only say how to
     # reach a server. Nothing else may be run just to list projects.
