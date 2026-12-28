@@ -19,7 +19,7 @@ cd /workspace/pane-titles
   # Run on_project_first_start command.
   
 
-  tmux -L interface new-session -d -s pane-titles -n editor
+  tmux -L interface new-session -d -s pane-titles -n editor || { echo Could\ not\ create\ the\ tmux\ session.\ No\ windows\ were\ changed. >&2; exit 1; }
 
   # Set the default path for versions prior to 1.7
   tmux -L interface set-option -t pane-titles default-path /workspace/pane-titles 1>/dev/null
@@ -53,7 +53,7 @@ Please consider upgrading to a version that supports it (tmux >=2.6).
   if [ -z "$TMUX" ]; then
     tmux -L interface -u attach-session -t pane-titles
   else
-    tmux -L interface -u switch-client -t pane-titles
+    tmux_socket=$(tmux -L interface display-message -p '#{socket_path}' 2>/dev/null); if [ -n "$tmux_socket" ] && [ "$tmux_socket" != "${TMUX%,*,*}" ]; then printf '%s\n' The\ session\ was\ started\ on\ another\ tmux\ server.\ Attach\ to\ it\ with:\ TMUX\=\ tmux\ -L\ interface\ attach-session\ -t\ pane-titles >&2; else tmux -L interface -u switch-client -t pane-titles; fi
   fi
 
 

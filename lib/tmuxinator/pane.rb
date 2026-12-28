@@ -77,7 +77,11 @@ module Tmuxinator
 
     def _set_title(title)
       target = tmux_window_and_pane_target
-      argument = TmuxArgument.escape_shellescaped(title)
+      argument = if title.include?("#")
+                   project.tmux_pane_title(title)
+                 else
+                   TmuxArgument.escape_shellescaped(title)
+                 end
       "#{project.tmux} select-pane -t #{target} -T #{argument}"
     end
   end

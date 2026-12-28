@@ -45,7 +45,7 @@ module Tmuxinator
 
     # The root path as an argument to tmux
     def tmux_root
-      TmuxArgument.escape_shellescaped(root) if root?
+      project.tmux_start_directory(root) if root?
     end
 
     def _yaml_root
@@ -126,7 +126,9 @@ module Tmuxinator
     end
 
     def tmux_window_name_option
-      name ? "-n #{name}" : ""
+      return "" unless name
+
+      "-n #{name.include?('#') ? project.tmux_window_name(name) : name}"
     end
 
     def tmux_new_window_command

@@ -51,6 +51,9 @@ module Tmuxinator
       "Cannot append: the tmux commands of this project do not reach the " \
       "current session. Nothing was added to any session."
 
+    NEW_SESSION_FAILED =
+      "Could not create the tmux session. No windows were changed."
+
     # Window names that a tmux target reads as something else: "." starts a
     # pane, "=", "@", "+" and "-" change what follows, and some words mean a
     # window by its place. tmux may also store "#" or "\\" in another form.
@@ -293,18 +296,36 @@ module Tmuxinator
       return tmux_session_name unless session.include?("#") &&
                                       tmux_version >= 2.7
 
-      # "##" means "#", but 3.2 and later keep a run before "[" as written
-      escaped = session.gsub(/#+\[?/) do |run|
-        next run if run.end_with?("[") && tmux_version >= 3.2
-
-        run.gsub("#", "##")
-      end
-      TmuxArgument.escape(escaped).shellescape
+      TmuxArgument.escape_format(session, tmux_version).shellescape
     end
 
     # The project root as an argument to tmux
     def tmux_root
-      TmuxArgument.escape_shellescaped(root) if root?
+      tmux_start_directory(root) if root?
+    end
+
+    # A root, escaped for the shell, as the argument to "-c", which tmux 1.9
+    # and later read as a format. Before 1.8 it is the value of "default-path".
+    def tmux_start_directory(path)
+      return TmuxArgument.escape_shellescaped(path) unless
+        path.include?("#") && tmux_version >= 1.9
+
+      TmuxArgument.escape_format(path.shellsplit.join, tmux_version).shellescape
+    end
+
+    # A window name, escaped for the shell, as the argument to "-n", which
+    # tmux 2.7 to 2.9 and 3.1 and later read as a format
+    def tmux_window_name(name)
+      version = tmux_version
+      expanded = version >= 3.1 || (version >= 2.7 && version < 3.0)
+
+      tmux_label(name, expanded)
+    end
+
+    # A pane title, escaped for the shell, as the argument to "select-pane -T",
+    # which tmux 2.7 and later read as a format
+    def tmux_pane_title(title)
+      tmux_label(title, tmux_version >= 2.7)
     end
 
     def append?
@@ -312,8 +333,7 @@ module Tmuxinator
     end
 
     def pre
-      pre_config = yaml["pre"]
-      parsed_parameters(pre_config)
+      Tmuxinator::Hooks.commands_from self, "pre"
     end
 
     def attach?
@@ -337,8 +357,7 @@ module Tmuxinator
     end
 
     def post
-      post_config = yaml["post"]
-      parsed_parameters(post_config)
+      Tmuxinator::Hooks.commands_from self, "post"
     end
 
     def tmux
@@ -374,9 +393,9 @@ module Tmuxinator
 
     def socket
       if socket_path
-        " -S #{socket_path}"
+        " -S #{TmuxArgument.escape_expandable(socket_path.to_s)}"
       elsif socket_name
-        " -L #{socket_name}"
+        " -L #{TmuxArgument.escape_expandable(socket_name.to_s)}"
       end
     end
 
@@ -551,6 +570,15 @@ module Tmuxinator
       "#{tmux} new-session -d -s #{tmux_new_session_name} #{window}"
     end
 
+    # What follows "new-session" in the script. The session may have appeared
+    # since it was looked for, as the hooks can take a while, and the commands
+    # after this one would replace its windows.
+    def tmux_new_session_check
+      return if append?
+
+      " || { echo #{NEW_SESSION_FAILED.shellescape} >&2; exit 1; }"
+    end
+
     # The size arguments for "new-session", or nil to leave the size to tmux.
     # A detached session is 80x24, and tmux 2.6 and later stretch a layout
     # applied at that size on attach, so use the size of the terminal. Inside
@@ -580,6 +608,24 @@ module Tmuxinator
         "{ echo #{APPEND_REFUSED.shellescape} >&2; exit 1; }"
     end
 
+    # A script line for attaching from inside tmux. It switches the current
+    # client to the project session when the project's tmux command reaches
+    # the client's server, and otherwise says how to attach to the session on
+    # its own server. The first field of $TMUX is the socket of the client's
+    # server, and a tmux server reports its socket as socket_path (tmux 2.2
+    # and later). Where tmux cannot report it, switch-client runs as before.
+    def tmux_attach_inside_command
+      socket = "$(#{tmux} display-message -p '\#{socket_path}' 2>/dev/null)"
+      hint = "The session was started on another tmux server. Attach to it " \
+             "with: TMUX= #{tmux} attach-session -t #{tmux_session_argument}"
+      switch = "#{tmux} -u switch-client -t #{tmux_session_argument}"
+      "tmux_socket=#{socket}; " \
+        'if [ -n "$tmux_socket" ] && ' \
+        '[ "$tmux_socket" != "${TMUX%,*,*}" ]; ' \
+        "then printf '%s\\n' #{hint.shellescape} >&2; " \
+        "else #{switch}; fi"
+    end
+
     def tmux_kill_session_command
       "#{tmux} kill-session -t #{tmux_session_argument}"
     end
@@ -600,8 +646,7 @@ module Tmuxinator
     def tmux_set_pane_title_format(tmux_window_target)
       command = set_window_option(tmux_window_target)
       if pane_title_format?
-        format = TmuxArgument.escape(yaml["pane_title_format"].to_s)
-        "#{command} pane-border-format \"#{format}\""
+        "#{command} pane-border-format #{pane_title_format_argument}"
       else
         "#{command} pane-border-format \"\#{pane_index}: \#{pane_title}\""
       end
@@ -609,7 +654,7 @@ module Tmuxinator
 
     def pane_title_position_not_valid_warning
       print_warning(
-        "The specified pane title position '#{yaml['pane_title_position']}' " \
+        "The specified pane title position '#{printable_position}' " \
         "is not valid. Please choose one of: top, bottom, or off."
       )
     end
@@ -623,6 +668,17 @@ module Tmuxinator
     end
 
     private
+
+    # A window name or pane title stays a format while it only looks things up.
+    # Anything else, which may come from a folder's name through ERB, is shown
+    # as written.
+    def tmux_label(label, expanded)
+      text = label.shellsplit.join
+      return TmuxArgument.escape_shellescaped(label) unless
+        expanded && !TmuxArgument.simple_format?(text)
+
+      TmuxArgument.escape_format(text, tmux_version).shellescape
+    end
 
     # The rows and columns of the controlling terminal, if there is one
     def terminal_size
@@ -746,6 +802,25 @@ module Tmuxinator
 
     def wemux?
       yaml["tmux_command"] == "wemux"
+    end
+
+    # pane_title_format for the shell. tmux reads it as a format, so one that
+    # could run a command, which may come from a folder's name through ERB, is
+    # shown as written.
+    def pane_title_format_argument
+      format = yaml["pane_title_format"].to_s
+      format = if TmuxArgument.border_format?(format)
+                 TmuxArgument.escape(format)
+               else
+                 TmuxArgument.escape_format(format, tmux_version)
+               end
+      # Double quotes keep the script readable where the shell changes nothing
+      format =~ /["`$\\]/ ? format.shellescape : "\"#{format}\""
+    end
+
+    # pane_title_position for a warning that the script prints with printf
+    def printable_position
+      yaml["pane_title_position"].to_s.gsub(/[^\w .-]/, "?")
     end
 
     def pane_title_position?

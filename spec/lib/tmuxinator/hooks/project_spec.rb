@@ -27,9 +27,9 @@ shared_examples_for "a project hook" do
       ]
     end
 
-    it "joins array using ;" do
+    it "puts each command on its own line" do
       expect(project.send("hook_#{hook_name}")).
-        to eq("echo 'on hook'; echo 'another command here'")
+        to eq("echo 'on hook'\necho 'another command here'")
     end
   end
 end

@@ -1,6 +1,6 @@
 # Tmuxinator
 
-[![Gem Version](https://badge.fury.io/rb/tmuxinator.svg)](http://badge.fury.io/rb/tmuxinator) [![Integration Tests](https://github.com/tmuxinator/tmuxinator/actions/workflows/ci.yaml/badge.svg)](https://github.com/tmuxinator/tmuxinator/actions/workflows/ci.yaml) [![Coverage Status](https://img.shields.io/coveralls/tmuxinator/tmuxinator.svg)](https://coveralls.io/r/tmuxinator/tmuxinator?branch=master) [![Code Climate](https://codeclimate.com/github/tmuxinator/tmuxinator/badges/gpa.svg)](https://codeclimate.com/github/tmuxinator/tmuxinator) [![Dependency Status](https://gemnasium.com/tmuxinator/tmuxinator.svg)](https://gemnasium.com/tmuxinator/tmuxinator) [![Gitter](https://badges.gitter.im/Join%20Chat.svg)](https://gitter.im/tmuxinator/tmuxinator?utm_source=badge&utm_medium=badge&utm_campaign=pr-badge)
+[![Gem Version](https://img.shields.io/gem/v/tmuxinator)](https://rubygems.org/gems/tmuxinator) [![Integration Tests](https://github.com/tmuxinator/tmuxinator/actions/workflows/ci.yaml/badge.svg)](https://github.com/tmuxinator/tmuxinator/actions/workflows/ci.yaml) [![Coverage Status](https://img.shields.io/coveralls/tmuxinator/tmuxinator.svg)](https://coveralls.io/r/tmuxinator/tmuxinator?branch=master) [![Gitter](https://badges.gitter.im/Join%20Chat.svg)](https://gitter.im/tmuxinator/tmuxinator?utm_source=badge&utm_medium=badge&utm_campaign=pr-badge)
 
 Create and manage tmux sessions easily.
 
@@ -50,8 +50,8 @@ export EDITOR='vim'
 
 ## tmux
 
-The recommended version of tmux to use is 1.8 or later, with the exception of 2.5, which is **not** supported (see [issue 536](https://github.com/tmuxinator/tmuxinator/issues/536) for details). Your mileage may vary for
-earlier versions. Refer to the FAQ for any odd behaviour.
+The recommended version of tmux to use is 1.8 or later. tmux 2.5 had a bug that could keep a session from starting when no other session existed (see [issue 536](https://github.com/tmuxinator/tmuxinator/issues/536)); if you run into it, use 2.6 or later. Your mileage may vary for
+versions before 1.8. Refer to the FAQ for any odd behaviour.
 
 ## Completion
 
@@ -62,11 +62,11 @@ commands to put the completion files where they'll be loaded by your shell.
 
 ### bash
 ```bash
-wget https://raw.githubusercontent.com/tmuxinator/tmuxinator/master/completion/tmuxinator.bash -O /etc/bash_completion.d/tmuxinator.bash
+sudo wget https://raw.githubusercontent.com/tmuxinator/tmuxinator/master/completion/tmuxinator.bash -O /etc/bash_completion.d/tmuxinator.bash
 ```
 ### zsh
 ```bash
-wget https://raw.githubusercontent.com/tmuxinator/tmuxinator/master/completion/tmuxinator.zsh -O /usr/local/share/zsh/site-functions/_tmuxinator
+sudo wget https://raw.githubusercontent.com/tmuxinator/tmuxinator/master/completion/tmuxinator.zsh -O /usr/local/share/zsh/site-functions/_tmuxinator
 ```
 Note: ZSH's completion files can be put in other locations in your `$fpath`. Please refer to the [manual](http://zsh.sourceforge.net/Doc/Release/Functions.html) for more details.
 
@@ -97,9 +97,9 @@ tmuxinator new --local [project]
 
 Use `tmuxinator open [project]` to create or open a config in your editor, or
 `tmuxinator edit [project]` to edit an existing config without creating a new
-one. `new`, `open`, and `edit` are aliased to `n`, `o`, and `e`. Please note
-that dots can't be used in project names as tmux uses them internally to
-delimit between windows and panes. Your default editor (`$EDITOR`) is used to
+one. `new`, `open`, and `edit` are aliased to `n`, `o`, and `e`. tmux uses `.`
+and `:` to delimit between sessions, windows and panes, so tmuxinator replaces
+them with `_` in the session name. Your default editor (`$EDITOR`) is used to
 open the file.
 If this is a new project you will see this default config:
 
@@ -181,9 +181,12 @@ session. This can be done by running the following command:
 tmuxinator new [project] [session]
 ```
 
-This will record the windows, along with their specified layout, panes,
-tmux session options, and project root based on the tmux
-default-path of the specified tmux session in the new tmuxinator project.
+This will record the windows of the specified tmux session, with their layouts
+and the folder of each pane, in the new tmuxinator project. The project root is
+the folder of that session's current pane (before tmux 1.9, its `default-path`,
+if set). Commands running in the panes and tmux session options are not
+recorded. If the project already exists, tmuxinator asks before overwriting it.
+Use `--force` to overwrite it without asking.
 
 ## Windows
 
@@ -214,10 +217,21 @@ windows:
 
 This takes precedence over the main root option.
 
-## Panes
+### Formats in window names and pane titles
 
-**_Note that if you wish to use panes, make sure that you do not have `.` in your project name. tmux uses `.` to delimit between window and pane indices,
-and tmuxinator uses the project name in combination with these indices to target the correct pane or window._**
+tmux reads window names and pane titles as
+[formats](https://github.com/tmux/tmux/wiki/Formats). tmuxinator leaves a name
+or title as a format when each `#` in it is part of one of these:
+
+- a short alias: `#D`, `#F`, `#H`, `#h`, `#I`, `#P`, `#S`, `#T` or `#W`
+- a variable or user option by name, such as `#{pane_index}` or `#{@project}`
+- `##` for a literal `#`, or `#[` to start a style
+
+If it contains anything else, such as `#(command)`, a condition or a modifier,
+the whole name or title is shown as written. `root` is not affected by this
+rule, and `pane_title_format` has [its own](#pane-titles).
+
+## Panes
 
 Panes are optional and are children of window entries, but unlike windows, they do not need a name. In the following example, the `editor` window has 2 panes, one running vim, the other guard.
 
@@ -246,7 +260,7 @@ another size, the layout is scaled to it.
 
 ### Pane Titles
 
-Starting with tmux v2.6 it is possible to give a title to panes. Pane titles will be shown only when `enable_pane_titles: true` is set.
+Starting with tmux v2.6 it is possible to give a title to panes. tmuxinator shows pane titles only when `enable_pane_titles: true` is set.
 
 ```yaml
 enable_pane_titles: true
@@ -258,6 +272,31 @@ windows:
         - editor: vim
         - guard: guard
 ```
+
+`pane_title_format` sets the text of the pane border. tmux reads it as a
+format when each `#` in it is part of one of these:
+
+- a short alias, `##`, `#,`, `#}` or `#[` to start a style
+- a variable or option by name, such as `#{pane_index}`, with at most one
+  length (`=10`), padding (`p10`), `b:`, `d:` or `t:` modifier
+- a condition on a name or on another `#{...}`, such as `#{?pane_active,a,b}`
+- a comparison: `==`, `!=`, `<`, `>`, `<=`, `>=`, `||` or `&&`
+
+With anything else, such as `#(command)`, the whole value is shown as text
+instead (tmux still applies styles and time codes such as `%H` to it). If you
+need such a format, leave `enable_pane_titles` off and set
+`pane-border-status` and `pane-border-format` in your `tmux.conf`. The shell
+does not expand `pane_title_format`: use ERB for environment variables, for
+example `<%= ENV["USER"] %>`.
+
+### Settings that reach the shell
+
+In `socket_name` and `socket_path`, `~` at the start and `$VAR` or `${VAR}` are
+expanded by the shell, and everything else is taken as written. `tmux_command`,
+`tmux_options`, `cli_args`, `rbenv`, `rvm`, `pre`, `post`, `pre_window`,
+`pre_tab`, the project hooks and the commands of windows and panes are run by
+the shell as they are. Do not build them from a folder name or anything else
+that someone else chose.
 
 ### Focus Pane
 
@@ -271,7 +310,7 @@ windows:
         - vim
         - guard
         - devlog
-      focused_pane: 2 # Focus the last pane
+      focused_pane: 2 # Focus the last pane (for the startup window, see below)
 ```
 
 When using named panes, you may specify a pane by its name.
@@ -286,7 +325,7 @@ windows:
       focused_pane: guard
 ```
 
-`focused_pane` selects the active pane within that window when the window is configured. The top-level `startup_window` and `startup_pane` options still control which window and pane are finally selected when tmuxinator finishes starting the project.
+`focused_pane` selects the active pane within that window when the window is configured. The top-level `startup_window` and `startup_pane` options still control which window and pane are finally selected when tmuxinator finishes starting the project. In the startup window (the first window unless `startup_window` is set), the first pane is selected unless `startup_pane` is set, whatever that window's `focused_pane`.
 
 ## Project hooks
 
@@ -383,8 +422,10 @@ In a local `.tmuxinator.yml`, you can name the project after the current directo
 ```yaml
 # ./.tmuxinator.yml
 
-name: "<%= File.basename(Dir.pwd) %>"
+name: <%= File.basename(Dir.pwd).to_json %>
 ```
+
+`to_json` adds the quotes, and keeps names with characters such as `"` or `\` intact.
 
 You can also pass arguments to your projects, and access them with ERB. Simple arguments are available in an array named `@args`.
 
@@ -406,7 +447,7 @@ You can also pass key-value pairs using the format `key=value`. These will be av
 
 Eg:
 ```bash
-$ tmuxinator start project workspace=~/workspace/todo
+$ tmuxinator start project workspace=workspace/todo
 ```
 
 ```yaml
@@ -420,7 +461,9 @@ root: ~/<%= @settings["workspace"] %>
 
 For a local project, omit the project name and use `tmuxinator local`.
 For example, `tmuxinator local foo env=dev` sets `@args[0]` to `"foo"` and
-`@settings["env"]` to `"dev"` in `./.tmuxinator.yml`.
+`@settings["env"]` to `"dev"` in `./.tmuxinator.yml`. `local` also takes the
+`--attach`, `--no-attach`, `--name`, `--append` and `--no-pre-window` options of
+`start`.
 
 ## Project files are code
 
@@ -439,19 +482,24 @@ tmuxinator start [project] -n [name] -p [project-config]
 
 If you use the optional `[name]` argument, it will start a new tmux session with the custom name provided. This is to enable reuse of a project without tmux session name collision.
 
-If there is a `./.tmuxinator.yml` file in the current working directory, tmuxinator will use it when you give no project name, `.`, or the `name` set in that file. Any other name means the project of that name, and a project of your own comes before the local file. A `key=value` setting in place of the name is passed to the local file by `start` and `debug`. This is primarily intended to be used for sharing tmux configurations in complex development environments.
+If there is a `./.tmuxinator.yml` file in the current working directory, tmuxinator will use it when you give no project name, `.`, or the `name` set in that file. Any other name means the project of that name, and a project of your own comes before the local file. To compare such a name with the one in the local file, tmuxinator reads that file, which runs its ERB code. A `key=value` setting in place of the name is passed to the local file by `start` and `debug`. This is primarily intended to be used for sharing tmux configurations in complex development environments.
 
 You can provide tmuxinator with a project config file using the optional `[project-config]` argument (e.g. `--project-config=path/to/my-project.yaml` or `-p path/to/my-project.yaml`). This option will override a `[project]` name (if provided) and a local tmuxinator file (if present).
 
 ## Shorthand
 
-The [shell completion files](#completion) also include a shorthand alias for tmuxinator that can be used in place of the full name*.
+You can use a shorter name, such as `mux`, in place of the full name by adding
+an alias to your shell's RC file:
+
+```bash
+alias mux=tmuxinator
+```
 
 ```
 mux [command]
 ```
 
-*The `mux` alias has been removed from the Zsh completion script because it was resulting in unexpected behavior in some setups. Including aliases in completion scripts is not standard practice and the Bash and Fish aliases may be removed in a future release. Going forward, users should create their own aliases in their shell's RC file (e.g. `alias mux=tmuxinator`).
+The [shell completion files](#completion) no longer define this alias.
 
 ## Other Commands
 
@@ -553,6 +601,16 @@ the snapshots with:
 ```bash
 UPDATE_SNAPSHOTS=1 bundle exec rake interface
 ```
+
+## Star History
+
+<a href="https://www.star-history.com/?repos=tmuxinator%2Ftmuxinator&type=date&legend=top-left">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=tmuxinator/tmuxinator&type=date&theme=dark&legend=top-left" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=tmuxinator/tmuxinator&type=date&legend=top-left" />
+   <img alt="Line chart of tmuxinator's total GitHub stars over time, since December 2010" src="https://api.star-history.com/chart?repos=tmuxinator/tmuxinator&type=date&legend=top-left" />
+ </picture>
+</a>
 
 ## Copyright
 

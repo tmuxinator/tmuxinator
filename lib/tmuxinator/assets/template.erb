@@ -27,7 +27,7 @@ cd <%= root || "." %>
   <%= tmux_append_check %>
 
   <%- end -%>
-  <%= tmux_new_session_command %><%= tmux_new_session_size %>
+  <%= tmux_new_session_command %><%= tmux_new_session_size %><%= tmux_new_session_check %>
 
   <% if Tmuxinator::Config.version < 1.7 %>
   # Set the default path for versions prior to 1.7
@@ -52,7 +52,7 @@ cd <%= root || "." %>
 
   <% windows.each do |window| %>
 
-  # Window "<%= window.name %>"
+  # Window "<%= window.name.to_s.tr("\n", " ") %>"
     <% if window.synchronize_before? %>
   <%= window.tmux_synchronize_panes %>
     <% end %>
@@ -110,7 +110,7 @@ cd <%= root || "." %>
   if [ -z "$TMUX" ]; then
     <%= tmux %> -u attach-session -t <%= tmux_session_argument %>
   else
-    <%= tmux %> -u switch-client -t <%= tmux_session_argument %>
+    <%= tmux_attach_inside_command %>
   fi
 <%- end -%>
 

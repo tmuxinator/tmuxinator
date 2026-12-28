@@ -34,6 +34,14 @@ describe Tmuxinator::Cli do
     File.join(fixtures_dir, "sample_with_project_config.yml")
   end
 
+  around do |example|
+    editor = ENV["EDITOR"]
+    ENV["EDITOR"] = "vim"
+    example.run
+  ensure
+    ENV["EDITOR"] = editor
+  end
+
   before do
     ARGV.clear
     allow(Kernel).to receive(:system)
@@ -51,10 +59,14 @@ describe Tmuxinator::Cli do
 
   context "base thor functionality" do
     shared_examples_for :base_thor_functionality do
-      it "supports -v" do
-        out, err = capture_io { cli.bootstrap(["-v"]) }
-        expect(err).to eq ""
-        expect(out).to include(Tmuxinator::VERSION)
+      ["-v", "--version"].each do |option|
+        it "supports #{option}" do
+          out, err = capture_io do
+            expect { cli.bootstrap([option]) }.not_to raise_error
+          end
+          expect(err).to eq ""
+          expect(out).to eq "tmuxinator #{Tmuxinator::VERSION}\n"
+        end
       end
 
       it "supports help" do
@@ -295,6 +307,14 @@ describe Tmuxinator::Cli do
       expect(error("nosuch")).to eq "Project nosuch doesn't exist.\n"
     end
 
+    [["--nosuch"], ["start", "--nosuch"], ["stop", "--nosuch"]].each do |argv|
+      it "does not read the local file for #{argv}" do
+        File.write(local_file, "<% File.write('erb-ran', '') %>name: localp\n")
+        expect(error(*argv)).to eq "Project --nosuch doesn't exist.\n"
+        expect(File).not_to exist("erb-ran")
+      end
+    end
+
     it "starts the project config file given with -p" do
       File.write("file.yml", File.read("#{configs}/other.yml"))
       run("-p", "file.yml")
@@ -449,6 +469,68 @@ describe Tmuxinator::Cli do
       end
     end
 
+    [["local"], ["."]].each do |command|
+      describe "options of '#{command.first}'" do
+        before do
+          File.write(local_file, <<~YAML)
+            name: localp<%= @settings["env"] %><%= @args.join %>
+            pre_window: echo before
+            windows:
+              - one: vim
+          YAML
+        end
+
+        def script(*argv)
+          run(*argv)
+          scripts.last
+        end
+
+        it "attaches unless told not to" do
+          expect(script(*command)).to include("attach-session")
+        end
+
+        it "honors --no-attach" do
+          expect(script(*command, "--no-attach")).
+            not_to include("attach-session")
+        end
+
+        it "honors --name, with arguments and settings" do
+          result = script(*command, "a", "--name", "custom", "env=1")
+          expect(session(result, :start)).to eq "custom"
+        end
+
+        it "passes arguments and settings between options" do
+          result = script(*command, "--no-attach", "a", "env=1", "-a")
+          expect(session(result, :start)).to eq "localp1a"
+        end
+
+        it "honors --no-pre-window" do
+          expect(script(*command)).to include("echo\\ before")
+          expect(script(*command, "--no-pre-window")).
+            not_to include("echo\\ before")
+        end
+
+        it "honors --append" do
+          session_running(true)
+          allow_any_instance_of(Tmuxinator::Project).
+            to receive_messages(current_session_name: "current",
+                                current_session_id: nil,
+                                last_window_index: 0)
+          result = script(*command, "--append")
+          expect(result).to include("send-keys")
+          expect(result).not_to include("new-session")
+        end
+      end
+    end
+
+    %w[start stop].each do |command|
+      it "keeps the name after the warning option of '#{command}'" do
+        session_running(command == "stop")
+        run(command, "--suppress-tmux-version-warning", "other")
+        expect(session(scripts.fetch(0), command.to_sym)).to eq "otherp"
+      end
+    end
+
     it "does not take an option that stop lacks for a setting" do
       expect(error("stop", "--name=otherp")).
         to eq "Project --name=otherp doesn't exist.\n"
@@ -477,6 +559,20 @@ describe Tmuxinator::Cli do
         expect(error(command, "nosuch", "new")).
           to eq "Project nosuch doesn't exist!\n"
         expect(File).not_to exist("#{configs}/new.yml")
+      end
+    end
+  end
+
+  describe "words of the \"tree\" command that thor 1.5 adds" do
+    ["tree", "t", "tre", "-t", "--tree"].each do |word|
+      it "gives #{word.inspect} to the local project" do
+        allow(Tmuxinator::Config).to receive_messages(
+          exist?: false,
+          local_project: "./.tmuxinator.yml"
+        )
+        expect(subject).to receive(:start).with([:start, word])
+
+        subject.bootstrap([word])
       end
     end
   end
@@ -751,7 +847,8 @@ describe Tmuxinator::Cli do
     it "lists the running sessions at the confirmation prompt" do
       allow(Tmuxinator::Project).to receive(:active).
         and_return([["renamed", "api"], ["web", "web"]])
-      allow(cli).to receive(:yes?).and_return(false)
+      # cli.start creates its own instance, so stubbing cli is not enough
+      allow_any_instance_of(described_class).to receive(:yes?).and_return(false)
       expect(Tmuxinator::Project).not_to receive(:stop_all)
       ARGV.replace(["stop-all"])
 
@@ -1011,6 +1108,64 @@ describe Tmuxinator::Cli do
     end
   end
 
+  describe "opening a project file with $EDITOR" do
+    let(:tmpdir) { Dir.mktmpdir }
+    let(:ran) { File.join(tmpdir, "ran") }
+    let(:source) { File.join(tmpdir, "mine.yml") }
+
+    around do |example|
+      Dir.chdir(tmpdir) { example.run }
+    ensure
+      FileUtils.remove_entry(tmpdir)
+    end
+
+    before do
+      allow(Tmuxinator::Config).to receive_messages(environment: tmpdir)
+      allow(Kernel).to receive(:system).and_call_original
+      allow(FileUtils).to receive(:copy_file).and_call_original
+      # A project file that leaves a trace if anything runs it
+      File.write(source, "#!/bin/sh\ntouch '#{ran}'\n")
+      File.chmod(0o755, source)
+    end
+
+    [nil, "", " \t"].each do |value|
+      [%w[edit mine], %w[open mine], %w[new mine], %w[copy mine other]].
+        each do |argv|
+          it "fails '#{argv.first}' when $EDITOR is #{value.inspect}" do
+            ENV["EDITOR"] = value
+            out, = capture_io do
+              expect { cli.bootstrap(argv.dup) }.
+                to raise_error(SystemExit) { |e| expect(e.status).to eq 1 }
+            end
+
+            expect(out).to start_with "$EDITOR is not set."
+            expect(out).to include("#{argv.last}.yml")
+            expect(File).not_to exist(ran)
+          end
+        end
+    end
+
+    it "keeps the file that 'new' creates" do
+      ENV["EDITOR"] = nil
+      capture_io do
+        expect { cli.bootstrap(%w[new fresh]) }.to raise_error(SystemExit)
+      end
+      expect(File).to exist(File.join(tmpdir, "fresh.yml"))
+    end
+
+    it "runs an editor given with arguments" do
+      editor = File.join(tmpdir, "editor")
+      File.write(editor, "#!/bin/sh\nprintf '%s\\n' \"$@\" > args\n")
+      File.chmod(0o755, editor)
+      ENV["EDITOR"] = "#{editor} --wait"
+
+      capture_io { cli.bootstrap(%w[edit mine]) }
+
+      expect(File.read("args")).to eq "--wait\n#{source}\n"
+      expect(File).not_to exist(ran)
+    end
+  end
+
   describe "#new" do
     let(:file) { StringIO.new }
     let(:name) { "test" }
@@ -1105,9 +1260,14 @@ describe Tmuxinator::Cli do
         let(:success_status) { instance_double(Process::Status, success?: true) }
         let(:failure_status) { instance_double(Process::Status, success?: false) }
 
+        let(:project_path) { Tmuxinator::Config.default_project(name) }
+
         before do
           allow(Tmuxinator::Config).to receive(:version).and_return(1.6)
           allow(SecureRandom).to receive(:hex).and_return("SEP", "END")
+          # other examples can leave a project file with this name
+          allow(File).to receive(:exist?).and_call_original
+          allow(File).to receive(:exist?).with(project_path).and_return(false)
         end
 
         def tmux_output(*records)
@@ -1149,6 +1309,61 @@ describe Tmuxinator::Cli do
             expect(file.string).to_not be_empty
             # make sure the output is valid YAML
             expect { YAML.parse file.string }.to_not raise_error
+          end
+        end
+
+        context "project file already exists" do
+          before do
+            allow(Open3).to receive(:capture3).and_return(
+              [
+                tmux_output(window_record("editor", "/workspace/app")),
+                "",
+                success_status,
+              ],
+              [
+                tmux_output(pane_record("/workspace/app")),
+                "",
+                success_status,
+              ],
+              ["", "", success_status]
+            )
+            allow(File).to receive(:exist?).with(project_path).and_return(true)
+          end
+
+          it "overwrites the file after confirmation" do
+            ARGV.replace ["new", name, "existing-session"]
+            expect(Thor::LineEditor).to receive(:readline).
+              with(/#{Regexp.escape(project_path)} already exists/, anything).
+              and_return("y")
+            capture_io { cli.start }
+            expect(YAML.safe_load(file.string)["name"]).to eq name
+          end
+
+          ["n", nil].each do |answer|
+            it "keeps the file when the answer is #{answer.inspect}" do
+              ARGV.replace ["new", name, "existing-session"]
+              allow(Thor::LineEditor).to receive_messages(readline: answer)
+              expect(File).not_to receive(:open).with(project_path, "w")
+              expect { capture_io { cli.start } }.
+                to raise_error(an_instance_of(SystemExit).
+                  and(having_attributes(status: 1)))
+            end
+          end
+
+          it "asks before overwriting the local project file" do
+            local_path = Tmuxinator::Config::LOCAL_DEFAULTS[0]
+            allow(File).to receive(:exist?).with(local_path).and_return(true)
+            ARGV.replace ["new", name, "existing-session", "--local"]
+            allow(Thor::LineEditor).to receive_messages(readline: "n")
+            expect(File).not_to receive(:open).with(local_path, "w")
+            expect { capture_io { cli.start } }.to raise_error SystemExit
+          end
+
+          it "overwrites the file without asking with --force" do
+            ARGV.replace ["new", name, "existing-session", "--force"]
+            expect(Thor::LineEditor).not_to receive(:readline)
+            expect { capture_io { cli.start } }.not_to raise_error
+            expect(YAML.safe_load(file.string)["name"]).to eq name
           end
         end
 
@@ -1863,6 +2078,8 @@ describe Tmuxinator::Cli do
     end
 
     it "should generate a project file using the correct project file path" do
+      # Not from a default.yml of whoever runs the specs
+      allow(Tmuxinator::Config).to receive_messages(default?: false)
       file = StringIO.new
       allow(File).to receive(:open) { |&block| block.yield file }
       Dir.mktmpdir do |dir|
@@ -1894,7 +2111,9 @@ describe Tmuxinator::Cli do
     ].each do |name|
       it "creates a project named #{name.inspect}" do
         allow(Kernel).to receive(:system).and_return(true)
-        path = "#{directory}/#{name}.yml"
+        # macOS rejects U+FFFE in file names. Keep it in the project name.
+        filename = name.tr("\uFFFE", "_")
+        path = "#{directory}/#{filename}.yml"
 
         described_class.new.generate_project_file(name, path)
 
@@ -1947,6 +2166,10 @@ describe Tmuxinator::Cli do
         expect(Tmuxinator::Util.yaml_comment(path).b).
           to eq("#{directory}/".b + name.b + "     \t< %".b)
       end
+    end
+
+    it "replaces U+FFFE in a path comment with a space" do
+      expect(Tmuxinator::Util.yaml_comment("a\uFFFEb.yml")).to eq("a b.yml")
     end
 
     it "keeps the path of the file from being read as ERB or YAML" do

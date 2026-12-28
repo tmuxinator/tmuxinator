@@ -19,7 +19,7 @@ cd /workspace/basic
   # Run on_project_first_start command.
   
 
-  tmux -L interface new-session -d -s basic -n editor
+  tmux -L interface new-session -d -s basic -n editor || { echo Could\ not\ create\ the\ tmux\ session.\ No\ windows\ were\ changed. >&2; exit 1; }
 
 
 
@@ -67,7 +67,7 @@ cd /workspace/basic
   if [ -z "$TMUX" ]; then
     tmux -L interface -u attach-session -t basic
   else
-    tmux -L interface -u switch-client -t basic
+    tmux_socket=$(tmux -L interface display-message -p '#{socket_path}' 2>/dev/null); if [ -n "$tmux_socket" ] && [ "$tmux_socket" != "${TMUX%,*,*}" ]; then printf '%s\n' The\ session\ was\ started\ on\ another\ tmux\ server.\ Attach\ to\ it\ with:\ TMUX\=\ tmux\ -L\ interface\ attach-session\ -t\ basic >&2; else tmux -L interface -u switch-client -t basic; fi
   fi
 
 

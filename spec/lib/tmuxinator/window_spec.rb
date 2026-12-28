@@ -44,6 +44,7 @@ describe Tmuxinator::Window do
         root?: root?,
         base_index: 1
       )
+      allow(project).to receive(:tmux_start_directory) { |path| path }
     end
 
     let(:tmux_part) { project.tmux }
@@ -480,6 +481,19 @@ describe Tmuxinator::Window do
 
     context "synchronization not specified" do
       it { is_expected.to be false }
+    end
+  end
+
+  describe "#tmux_root" do
+    include_context "window command context"
+
+    let(:root) { "/project/a#b" }
+
+    it "has the project prepare the window root for tmux" do
+      allow(project).to receive(:tmux_start_directory).
+        with(window.root).and_return("prepared")
+
+      expect(window.tmux_root).to eq "prepared"
     end
   end
 

@@ -46,8 +46,13 @@ module Tmuxinator
     # any/all Thor commands we want to insure get passed through to Thor.start.
     # The latter is the superset of the Thor commands and any tmuxinator
     # commands, defined in COMMANDS, above.
-    THOR_COMMANDS = %w[-v help].freeze
+    THOR_COMMANDS = %w[-v --version help].freeze
     RESERVED_COMMANDS = (COMMANDS.keys + THOR_COMMANDS).map(&:to_s).freeze
+
+    # thor 1.5 adds a "tree" command, with -t and --tree. Drop them, so that
+    # these words mean the same with every thor release
+    remove_command :tree, undefine: false if all_commands.key?("tree")
+    map.delete_if { |_, command| command.to_s == "tree" }
 
     package_name "tmuxinator" \
       unless Gem::Version.create(Thor::VERSION) < Gem::Version.create("0.18")
@@ -80,6 +85,9 @@ module Tmuxinator
     method_option :local, type: :boolean,
                           aliases: ["-l"],
                           desc: "Use local project file at ./.tmuxinator.yml"
+    method_option :force, type: :boolean,
+                          desc: "Overwrite an existing project file without " \
+                                "asking when a session is given"
     method_option :help, type: :boolean,
                          aliases: ["-h"],
                          desc: "Display usage information"
@@ -149,6 +157,11 @@ module Tmuxinator
       # The shell gets the path as an argument, not as part of its command, so
       # that it reaches the editor unchanged whatever its characters and bytes
       def open_in_editor(path)
+        # Without an editor, the shell would run the project file itself
+        unless Tmuxinator::Doctor.editor?
+          exit! "$EDITOR is not set. Set it to your editor to open #{path}"
+        end
+
         Kernel.system("/bin/sh", "-c", '$EDITOR "$1"', "sh", path)
       end
 
@@ -210,11 +223,19 @@ module Tmuxinator
         }
 
         path = config_path(name, local: options[:local])
+        confirm_overwrite(path) unless options[:force]
         File.open(path, "w") do |f|
           # Project files are evaluated as ERB on load, so write each opening
           # tag in the captured values as an expression that renders it back.
           f.write(YAML.dump(yaml).gsub("<%", "<%= '<%' %>"))
         end
+      end
+
+      def confirm_overwrite(path)
+        return unless File.exist?(path)
+
+        question = "#{path} already exists, would you like to overwrite it?"
+        exit!("#{path} was not overwritten") unless yes?(question, :red)
       end
 
       # Arguments are passed to tmux directly, without a shell.
@@ -373,22 +394,29 @@ module Tmuxinator
       end
     end
 
+    # The options of a new session, shared by the commands that build one
+    def self.session_options
+      method_option :attach, type: :boolean,
+                             aliases: "-a",
+                             desc: "Attach to tmux session after creation."
+      method_option :name, aliases: "-n",
+                           desc: "Give the session a different name"
+      method_option :append, type: :boolean,
+                             desc: "Appends the project windows and panes in " \
+                                   "the current session"
+      method_option "no-pre-window", type: :boolean, default: false,
+                                     desc: "Skip pre_window commands"
+    end
+    private_class_method :session_options
+
     desc "start [PROJECT] [ARGS]", COMMANDS[:start]
     map "s" => :start
-    method_option :attach, type: :boolean,
-                           aliases: "-a",
-                           desc: "Attach to tmux session after creation."
-    method_option :name, aliases: "-n",
-                         desc: "Give the session a different name"
+    session_options
     method_option "project-config", aliases: "-p",
                                     desc: "Path to project config file"
     method_option "suppress-tmux-version-warning",
+                  type: :boolean,
                   desc: "Don't show a warning for unsupported tmux versions"
-    method_option :append, type: :boolean,
-                           desc: "Appends the project windows and panes in " \
-                                 "the current session"
-    method_option "no-pre-window", type: :boolean, default: false,
-                                   desc: "Skip pre_window commands"
     method_option :help, type: :boolean,
                          aliases: "-h",
                          desc: "Display usage information"
@@ -413,6 +441,7 @@ module Tmuxinator
     method_option "project-config", aliases: "-p",
                                     desc: "Path to project config file"
     method_option "suppress-tmux-version-warning",
+                  type: :boolean,
                   desc: "Don't show a warning for unsupported tmux versions"
     method_option :help, type: :boolean,
                          aliases: "-h",
@@ -465,6 +494,7 @@ module Tmuxinator
 
     desc "local [ARGS]", COMMANDS[:local]
     map "." => :local
+    session_options
     method_option "suppress-tmux-version-warning",
                   type: :boolean,
                   desc: "Don't show a warning for unsupported tmux versions"
@@ -482,22 +512,13 @@ module Tmuxinator
         options["suppress-tmux-version-warning"]
       )
 
-      render_project(create_project(attach: options[:attach], args: args))
+      render_project(create_project(start_params(nil, *args)))
     end
 
     desc "debug [PROJECT] [ARGS]", COMMANDS[:debug]
-    method_option :attach, type: :boolean,
-                           aliases: "-a",
-                           desc: "Attach to tmux session after creation."
-    method_option :name, aliases: "-n",
-                         desc: "Give the session a different name"
+    session_options
     method_option "project-config", aliases: "-p",
                                     desc: "Path to project config file"
-    method_option :append, type: :boolean,
-                           desc: "Appends the project windows and panes in " \
-                                 "the current session"
-    method_option "no-pre-window", type: :boolean, default: false,
-                                   desc: "Skip pre_window commands"
     method_option :help, type: :boolean,
                          aliases: "-h",
                          desc: "Display usage information"
@@ -624,7 +645,7 @@ module Tmuxinator
     end
 
     desc "version", COMMANDS[:version]
-    map "-v" => :version
+    map %w[-v --version] => :version
 
     def version
       say "tmuxinator #{Tmuxinator::VERSION}"

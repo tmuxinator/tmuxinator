@@ -1,3 +1,101 @@
+## 3.5.0
+### Security
+- Pass project and window roots to tmux 1.9 and later as plain paths. tmux read
+  a "#" in them as the start of a format, so the name of a folder could make
+  tmux run a command or open panes somewhere else. Update if you use roots that
+  depend on the current directory. A tmux format written in a root on purpose
+  is no longer expanded, and a "#" that you doubled by hand in a root has to be
+  single again
+- Take `socket_name` and `socket_path` as written, apart from `~` at the start
+  and `$VAR` or `${VAR}`, which the shell still expands. A folder name inserted
+  there could run commands. `$(command)`, backticks, wildcards and quoting or
+  backslashes of your own no longer work in them
+- Stop the shell from expanding `pane_title_format`, and show it as text when
+  it holds `#(command)` or another format that is not a lookup, condition,
+  comparison or style. Use ERB for environment variables, and remove
+  backslashes that you wrote for the shell, such as in `\"` or `\$`
+- Print an invalid `pane_title_position` in its warning without running it
+- Show window names and pane titles as written, on the versions of tmux that
+  read them as formats, unless every "#" in them belongs to a short alias such
+  as `#H`, a variable or user option such as `#{pane_index}` or `#{@name}`,
+  "##" or a style. A name or title built from a folder name could otherwise make
+  tmux run a command. Conditions, modifiers such as `#{=10:pane_title}`,
+  `#(command)` and `#,` are no longer expanded in them
+- Keep a window name with a line break inside the comment of the script that
+  `start` and `debug` write. The text after the line break ran as a command
+### Third-party Dependencies
+- Allow thor 1.5 and later 1.x releases (`>= 1.4`, `< 2`), without the `tree`
+  command that thor 1.5 adds
+### Fixes
+- Say how to attach when a project with its own socket is started from inside
+  another tmux server, instead of running `switch-client` against a server the
+  terminal is not attached to
+- Complete file paths in Bash for the `-p` and `--project-config` options.
+- Stop `copy` from emptying the project file when both names refer to the same
+  file ([#1037](https://github.com/tmuxinator/tmuxinator/issues/1037))
+- When `$EDITOR` is not set or blank, say so and exit with an error from `edit`,
+  `open`, `new` and `copy`, instead of trying to run the project file. `new` and
+  `copy` still create the file, but now exit 1 where they exited 0, so set
+  `EDITOR` in unattended scripts, for example to `true`
+- Run every command in a list given to a project hook, `pre` or `post`. One that
+  ended with `&` or a line break was a syntax error, and a comment in one
+  dropped the commands after it
+- Treat directories named like project files as non-projects, so `copy` refuses
+  them instead of emptying the destination file
+  ([#1047](https://github.com/tmuxinator/tmuxinator/issues/1047))
+- Create the session at the size of the terminal when started outside tmux, with
+  tmux 2.6 and later, so that layouts are not stretched on attach
+  ([#568](https://github.com/tmuxinator/tmuxinator/issues/568))
+- Show local project help when the command also contains unknown options
+- Pass positional arguments and `key=value` settings to local project templates
+  when running `tmuxinator local`
+- Honor `--attach`, `--no-attach`, `--name`, `--append` and `--no-pre-window` in
+  `tmuxinator local`
+- Stop `--suppress-tmux-version-warning` of `start` and `stop` from taking a
+  value, so that a project name after it is read as the project
+- In a directory with a `.tmuxinator.yml`, act on the project that you name, also
+  with command aliases such as `s` and `st`. `start`, `stop` and `debug` use the
+  local file without a name, for `.` and for its own `name`. Other names,
+  including `local`, are no longer read as the local project
+- Pass a `key=value` setting given in place of the project name, as in
+  `tmuxinator start env=dev`, to the local project with every spelling of
+  `start` and `debug`
+- Set the root to `.` instead of `~/` in the sample config that
+  `tmuxinator new --local` uses; your own `default.yml` is used as before
+- Stop the session of a project whose `name:` differs from its file name with
+  `stop-all`, and list those sessions at the confirmation prompt. A project
+  file that uses ERB and whose name differs from its file name still needs
+  `tmuxinator stop <project>`
+- Stop projects even if a window command is invalid
+- Stop when `tmux new-session` fails, instead of replacing the windows of a
+  session that appeared meanwhile, as when a project is started twice. The start
+  now also stops when a hook or `tmux.conf` already created the project's
+  session, or when a tmux `after-new-session` hook fails on tmux 2.6 and later.
+  For the session group workaround in issue 806, remove the hook and run
+  `tmux new-session -d -s child -t main` once the project has started
+- Stop `start` from crashing with `NoMethodError` on a project that only uses
+  the deprecated `tabs` option, so the deprecation warning is shown
+  ([#1048](https://github.com/tmuxinator/tmuxinator/issues/1048))
+### Misc
+- Add `AGENTS.md` and `CLAUDE.md` with guidance for coding agents, and ask
+  contributors to fill in the pull request template
+- Limit the CI workflow token to reading the repository, and do not keep it in
+  the checkout
+- Deprecate wemux support (`tmux_command: wemux`), which will be removed in a
+  future major release. Projects that use it now show a deprecation notice
+- Document when project hooks run, that `pre_window` does not affect panes
+  created later, and how to use native tmux hooks instead
+- Set the GitHub issue type from the bug report and feature request templates
+- Require MFA of the gem's owners for releases from this version on
+  (`rubygems_mfa_required`)
+- Include `LICENSE` in the gem
+- Show in the README how to name a local project after its directory
+- Correct README statements about tmux 2.5, completion install commands, dots in
+  project names, creating a project from a session, `focused_pane`, the `mux`
+  alias, and the `File.basename` and `key=value` ERB examples
+- Keep the specs from waiting for input at a terminal, and from depending on
+  an installed tmux or on the contributor's own projects and settings
+
 ## 3.4.4
 ### Fixes
 - Read project files and templates as UTF-8, so that non-ASCII projects load

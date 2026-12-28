@@ -515,7 +515,8 @@ describe Tmuxinator::Config do
 
     context "with an non-local project yml" do
       before do
-        allow(described_class).to receive_messages(directory: fixtures_dir)
+        allow(described_class).to receive_messages(directory: fixtures_dir,
+                                                   global_project: nil)
       end
 
       it "gets the project as path to the yml file" do
@@ -579,6 +580,7 @@ describe Tmuxinator::Config do
 
     context "when a project name is provided" do
       it "should raise if the project file can't be found" do
+        allow(described_class).to receive_messages(exist?: false)
         expect do
           described_class.validate(name: "sample")
         end.to raise_error RuntimeError, %r{Project.+doesn't.exist}

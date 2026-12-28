@@ -4,7 +4,8 @@ module Tmuxinator
   class Doctor
     class << self
       def editor?
-        !ENV["EDITOR"].nil? && !ENV["EDITOR"].empty?
+        # The shell splits $EDITOR into words, so a blank one names no editor
+        !ENV["EDITOR"].to_s.b.strip.empty?
       end
 
       def installed?
