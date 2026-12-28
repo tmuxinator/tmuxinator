@@ -59,10 +59,14 @@ describe Tmuxinator::Cli do
 
   context "base thor functionality" do
     shared_examples_for :base_thor_functionality do
-      it "supports -v" do
-        out, err = capture_io { cli.bootstrap(["-v"]) }
-        expect(err).to eq ""
-        expect(out).to include(Tmuxinator::VERSION)
+      ["-v", "--version"].each do |option|
+        it "supports #{option}" do
+          out, err = capture_io do
+            expect { cli.bootstrap([option]) }.not_to raise_error
+          end
+          expect(err).to eq ""
+          expect(out).to eq "tmuxinator #{Tmuxinator::VERSION}\n"
+        end
       end
 
       it "supports help" do
@@ -301,6 +305,14 @@ describe Tmuxinator::Cli do
 
     it "does not start anything for an unknown name without a command" do
       expect(error("nosuch")).to eq "Project nosuch doesn't exist.\n"
+    end
+
+    [["--nosuch"], ["start", "--nosuch"], ["stop", "--nosuch"]].each do |argv|
+      it "does not read the local file for #{argv}" do
+        File.write(local_file, "<% File.write('erb-ran', '') %>name: localp\n")
+        expect(error(*argv)).to eq "Project --nosuch doesn't exist.\n"
+        expect(File).not_to exist("erb-ran")
+      end
     end
 
     it "starts the project config file given with -p" do
