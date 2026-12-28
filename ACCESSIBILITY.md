@@ -9,13 +9,11 @@ other standard.
 - tmuxinator's messages are plain words, and color only adds emphasis. For
   example, `tmuxinator doctor` answers Yes or No.
 - Setting `NO_COLOR` to a non-empty value turns off color in messages and
-  questions, as do `TERM=dumb` and piping the output (one exception below).
+  questions, as do `TERM=dumb` and piping the output.
 
 ## Known limits
 
 - As far as we know, nobody has tested tmuxinator with a screen reader.
-- Two warnings about pane titles are yellow even with `NO_COLOR`, `TERM=dumb`
-  or a pipe.
 - Yes/no questions use Ruby's line editor, which writes cursor control codes
   even with `NO_COLOR` or into a pipe. With `TERM=dumb`, a question can appear
   twice. With the output piped, it may not show until you have answered.

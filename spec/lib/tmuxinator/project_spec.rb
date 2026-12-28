@@ -1890,5 +1890,66 @@ describe Tmuxinator::Project do
           to include "'??echo ran??echo ran??s'"
       end
     end
+
+    {
+      pane_title_position_not_valid_warning:
+        "WARNING: The specified pane title position 'middle' is not valid. " \
+        "Please choose one of: top, bottom, or off.",
+      pane_titles_not_supported_warning:
+        "WARNING: You have enabled pane titles in your configuration, but " \
+        "the feature is not supported by your version of tmux.\nPlease " \
+        "consider upgrading to a version that supports it (tmux >=2.6).",
+    }.each do |warning, text|
+      context "color of #{warning}" do
+        let(:yellow) { "\e[1m\e[33m#{text}\e[0m\n" }
+        let(:terminal) { true }
+        let(:output) do
+          script = project.public_send(warning)
+          IO.popen(["/bin/sh", "-c", script], &:read)
+        end
+
+        def stub_env(name, value)
+          allow(ENV).to receive(:[]).with(name).and_return(value)
+        end
+
+        before do
+          project.yaml["pane_title_position"] = "middle"
+          allow($stdout).to receive(:tty?).and_return(terminal)
+          allow(ENV).to receive(:[]).and_call_original
+          stub_env("TERM", "xterm")
+          stub_env("NO_COLOR", nil)
+        end
+
+        it "is yellow on a terminal" do
+          expect(output).to eq yellow
+        end
+
+        it "is yellow with an empty NO_COLOR" do
+          stub_env("NO_COLOR", "")
+
+          expect(output).to eq yellow
+        end
+
+        it "is off with NO_COLOR" do
+          stub_env("NO_COLOR", "1")
+
+          expect(output).to eq "#{text}\n"
+        end
+
+        it "is off with TERM=dumb" do
+          stub_env("TERM", "dumb")
+
+          expect(output).to eq "#{text}\n"
+        end
+
+        context "when the output is not a terminal" do
+          let(:terminal) { false }
+
+          it "is off" do
+            expect(output).to eq "#{text}\n"
+          end
+        end
+      end
+    end
   end
 end
