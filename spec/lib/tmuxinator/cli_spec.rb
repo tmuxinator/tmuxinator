@@ -1245,9 +1245,14 @@ describe Tmuxinator::Cli do
         let(:success_status) { instance_double(Process::Status, success?: true) }
         let(:failure_status) { instance_double(Process::Status, success?: false) }
 
+        let(:project_path) { Tmuxinator::Config.default_project(name) }
+
         before do
           allow(Tmuxinator::Config).to receive(:version).and_return(1.6)
           allow(SecureRandom).to receive(:hex).and_return("SEP", "END")
+          # other examples can leave a project file with this name
+          allow(File).to receive(:exist?).and_call_original
+          allow(File).to receive(:exist?).with(project_path).and_return(false)
         end
 
         def tmux_output(*records)
@@ -1289,6 +1294,61 @@ describe Tmuxinator::Cli do
             expect(file.string).to_not be_empty
             # make sure the output is valid YAML
             expect { YAML.parse file.string }.to_not raise_error
+          end
+        end
+
+        context "project file already exists" do
+          before do
+            allow(Open3).to receive(:capture3).and_return(
+              [
+                tmux_output(window_record("editor", "/workspace/app")),
+                "",
+                success_status,
+              ],
+              [
+                tmux_output(pane_record("/workspace/app")),
+                "",
+                success_status,
+              ],
+              ["", "", success_status]
+            )
+            allow(File).to receive(:exist?).with(project_path).and_return(true)
+          end
+
+          it "overwrites the file after confirmation" do
+            ARGV.replace ["new", name, "existing-session"]
+            expect(Thor::LineEditor).to receive(:readline).
+              with(/#{Regexp.escape(project_path)} already exists/, anything).
+              and_return("y")
+            capture_io { cli.start }
+            expect(YAML.safe_load(file.string)["name"]).to eq name
+          end
+
+          ["n", nil].each do |answer|
+            it "keeps the file when the answer is #{answer.inspect}" do
+              ARGV.replace ["new", name, "existing-session"]
+              allow(Thor::LineEditor).to receive_messages(readline: answer)
+              expect(File).not_to receive(:open).with(project_path, "w")
+              expect { capture_io { cli.start } }.
+                to raise_error(an_instance_of(SystemExit).
+                  and(having_attributes(status: 1)))
+            end
+          end
+
+          it "asks before overwriting the local project file" do
+            local_path = Tmuxinator::Config::LOCAL_DEFAULTS[0]
+            allow(File).to receive(:exist?).with(local_path).and_return(true)
+            ARGV.replace ["new", name, "existing-session", "--local"]
+            allow(Thor::LineEditor).to receive_messages(readline: "n")
+            expect(File).not_to receive(:open).with(local_path, "w")
+            expect { capture_io { cli.start } }.to raise_error SystemExit
+          end
+
+          it "overwrites the file without asking with --force" do
+            ARGV.replace ["new", name, "existing-session", "--force"]
+            expect(Thor::LineEditor).not_to receive(:readline)
+            expect { capture_io { cli.start } }.not_to raise_error
+            expect(YAML.safe_load(file.string)["name"]).to eq name
           end
         end
 

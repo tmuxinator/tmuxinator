@@ -185,7 +185,8 @@ This will record the windows of the specified tmux session, with their layouts
 and the folder of each pane, in the new tmuxinator project. The project root is
 the folder of that session's current pane (before tmux 1.9, its `default-path`,
 if set). Commands running in the panes and tmux session options are not
-recorded.
+recorded. If the project already exists, tmuxinator asks before overwriting it.
+Use `--force` to overwrite it without asking.
 
 ## Windows
 
