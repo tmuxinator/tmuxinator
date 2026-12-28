@@ -471,6 +471,72 @@ describe Tmuxinator::Project do
         end
       end
 
+      context "when projects run tmux servers of their own" do
+        around do |example|
+          Dir.mktmpdir do |dir|
+            @dir = dir
+            example.run
+          end
+        end
+
+        before do
+          {
+            "web" => "name: web\n",
+            "side" => "name: side\nsocket_name: side\n",
+            "renamed" => "name: a.b\nsocket_path: /tmp/own\n",
+            "wrapped" => "name: wrapped\ntmux_command: tmux -L side\n",
+            "idle" => "name: idle\nsocket_name: none\n",
+            "conf" => "name: conf\ntmux_options: -f ~/.tmux.mac.conf\n",
+            "erb" => "<% raise 'rendered' %>\nname: erb\nsocket_name: side\n",
+          }.each do |config, content|
+            File.write(File.join(@dir, "#{config}.yml"), content)
+          end
+          default_sessions = ["conf", "idle", "side", "web"]
+          allow(Tmuxinator::Config).to receive_messages(
+            directories: [@dir], active_sessions: default_sessions
+          )
+          allow(Tmuxinator::Config).to receive(:project) do |config|
+            File.join(@dir, "#{config}.yml")
+          end
+          allow(Tmuxinator::Config).to receive(:server_sessions) do |tmux|
+            {
+              "tmux" => ["1", default_sessions],
+              "tmux -f ~/.tmux.mac.conf" => ["1", default_sessions],
+              "tmux -L side" => ["2", ["erb", "side", "wrapped"]],
+              "tmux -S /tmp/own" => ["3", ["a_b"]],
+              "tmux -L none" => [nil, []],
+            }.fetch(tmux)
+          end
+        end
+
+        it "looks for each on the server it uses" do
+          expect(described_class.active).to eq(
+            [["conf", "conf"], ["web", "web"], ["renamed", "a_b"],
+             ["side", "side"], ["wrapped", "wrapped"]]
+          )
+        end
+
+        ["other", "wemux", "env tmux", "tmux -L a; other", "tmux $(other)",
+         "tmux -L `other`", "x=1 tmux", "tmuxp"].each do |command|
+          it "does not run #{command} to find out" do
+            File.write(
+              File.join(@dir, "web.yml"),
+              YAML.dump("name" => "web", "tmux_command" => command)
+            )
+
+            expect(described_class.active).to include(["web", "web"])
+          end
+        end
+
+        it "lists them as active or not by the server they use" do
+          active = ["conf", "renamed", "side", "web", "wrapped"]
+
+          expect(Tmuxinator::Config.configs(active: true)).to eq(active)
+          expect(Tmuxinator::Config.configs(active: false)).
+            to eq(["erb", "idle"])
+        end
+      end
+
       it "stops the others if a project fails to load" do
         web = project_named("web")
         allow(web).to receive(:kill).and_return("kill web")

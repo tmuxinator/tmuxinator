@@ -322,6 +322,13 @@ describe Tmuxinator::Config do
         to eq ["dup/local-dup", "local-dup", "xdg"]
     end
 
+    it "does not ask another server without a project that uses one" do
+      allow(described_class).to receive_messages(active_sessions: ["both"])
+      expect(described_class).not_to receive(:server_sessions)
+
+      described_class.configs(active: true)
+    end
+
     context "when tmux stores a session under another name" do
       let(:configs) { ["$a", "a$b", "a.b:c", "plain", "a\\b"] }
 
@@ -398,6 +405,24 @@ describe Tmuxinator::Config do
       allow(ENV).to receive(:[]).with("TMUXINATOR_CONFIG").
         and_return "#{fixtures_dir}/TMUXINATOR_CONFIG"
       expect(described_class.configs).to eq ["TMUXINATOR_CONFIG"]
+    end
+  end
+
+  describe "#server_sessions" do
+    it "gives the server's process ID and sessions" do
+      allow(Tmuxinator::Util).to receive(:query_tmux).
+        with("tmux -L a list-sessions -F '\#{pid} #S'").
+        and_return(["12 web\n12  a b \n", nil, ""])
+
+      expect(described_class.server_sessions("tmux -L a")).
+        to eq(["12", ["web", " a b "]])
+    end
+
+    it "gives no ID without a server" do
+      allow(Tmuxinator::Util).to receive(:query_tmux).
+        and_return(["", nil, "no server running on /tmp/tmux-1000/a"])
+
+      expect(described_class.server_sessions("tmux -L a")).to eq([nil, []])
     end
   end
 
