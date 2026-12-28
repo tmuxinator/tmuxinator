@@ -1,1 +1,0 @@
-- Set the GitHub issue type from the bug report and feature request templates
