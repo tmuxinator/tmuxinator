@@ -338,6 +338,19 @@ describe Tmuxinator::Cli do
       end
     end
 
+    it "stops a project with an invalid pane command" do
+      File.write(local_file, <<~YAML)
+        name: localp
+        windows:
+          - w:
+              panes:
+                - run:
+                    - echo a: b
+      YAML
+
+      expect(acted_on(:stop, "stop", ".")).to eq "localp"
+    end
+
     [["."], [".", "env=1"], [".", "foo"], ["start", "."], ["s", "."]].
       each do |argv|
         it "starts the local project for #{argv}" do
@@ -687,10 +700,12 @@ describe Tmuxinator::Cli do
     context "with an invalid window command" do
       it "prints the error and exits" do
         project.yaml["windows"] = [{ "w" => [{ "echo a" => "b" }] }]
+        message = "Window w: expected a command, not a YAML mapping or list. " \
+                  "Quote the command.\n"
 
         expect(Kernel).not_to receive(:exec)
         expect { cli.start }.to raise_error(SystemExit).
-          and output(/undefined method/).to_stdout
+          and output(message).to_stdout
       end
     end
 

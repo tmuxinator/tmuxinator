@@ -33,6 +33,22 @@ describe Tmuxinator::Pane do
 
   it { expect(subject.tmux_window_and_pane_target).to eql "foo:0.1" }
 
+  describe "#tmux_main_command" do
+    it "sends YAML scalars as text" do
+      expect(subject.tmux_main_command(true)).to eq(
+        "tmux send-keys -t foo:0.1 true C-m"
+      )
+      expect(subject.tmux_main_command(7)).to eq(
+        "tmux send-keys -t foo:0.1 7 C-m"
+      )
+    end
+
+    it "leaves empty and false panes alone" do
+      expect(subject.tmux_main_command(nil)).to eq ""
+      expect(subject.tmux_main_command(false)).to eq ""
+    end
+  end
+
   it "does not set pane title" do
     expect(subject.tmux_set_title).to be_nil
   end
