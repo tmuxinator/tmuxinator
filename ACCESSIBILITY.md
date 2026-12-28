@@ -14,9 +14,6 @@ other standard.
 ## Known limits
 
 - As far as we know, nobody has tested tmuxinator with a screen reader.
-- Yes/no questions use Ruby's line editor, which writes cursor control codes
-  even with `NO_COLOR` or into a pipe. With `TERM=dumb`, a question can appear
-  twice. With the output piped, it may not show until you have answered.
 - tmux and your terminal draw panes and windows. Please report problems with
   those to their projects.
 
