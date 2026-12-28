@@ -592,8 +592,10 @@ module Tmuxinator
              "with: TMUX= #{tmux} attach-session -t #{tmux_session_argument}"
       switch = "#{tmux} -u switch-client -t #{tmux_session_argument}"
       "tmux_socket=#{socket}; " \
-        'if [ -n "$tmux_socket" ] && [ "$tmux_socket" != "${TMUX%%,*}" ]; ' \
-        "then echo #{hint.shellescape} >&2; else #{switch}; fi"
+        'if [ -n "$tmux_socket" ] && ' \
+        '[ "$tmux_socket" != "${TMUX%,*,*}" ]; ' \
+        "then printf '%s\\n' #{hint.shellescape} >&2; " \
+        "else #{switch}; fi"
     end
 
     def tmux_kill_session_command

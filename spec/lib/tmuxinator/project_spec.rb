@@ -1292,7 +1292,15 @@ describe Tmuxinator::Project do
         "tmux -f ~/.tmux.mac.conf -L foo display-message -p " \
         "'\#{socket_path}' 2>/dev/null"
       )
-      expect(command).to include('[ "$tmux_socket" != "${TMUX%%,*}" ]')
+      expect(command).to include('[ "$tmux_socket" != "${TMUX%,*,*}" ]')
+      expect(command).not_to include("${TMUX%%,*}")
+    end
+
+    it "prints the attach hint with printf so escaping survives" do
+      command = project.tmux_attach_inside_command
+
+      expect(command).to include("then printf '%s\\n' ")
+      expect(command).not_to include("then echo ")
     end
 
     it "switches the current client when the project uses its server" do

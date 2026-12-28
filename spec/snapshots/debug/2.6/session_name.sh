@@ -45,7 +45,7 @@ cd .
   if [ -z "$TMUX" ]; then
     tmux -u attach-session -t home_arpa_lab
   else
-    tmux_socket=$(tmux display-message -p '#{socket_path}' 2>/dev/null); if [ -n "$tmux_socket" ] && [ "$tmux_socket" != "${TMUX%%,*}" ]; then echo The\ session\ was\ started\ on\ another\ tmux\ server.\ Attach\ to\ it\ with:\ TMUX\=\ tmux\ attach-session\ -t\ home_arpa_lab >&2; else tmux -u switch-client -t home_arpa_lab; fi
+    tmux_socket=$(tmux display-message -p '#{socket_path}' 2>/dev/null); if [ -n "$tmux_socket" ] && [ "$tmux_socket" != "${TMUX%,*,*}" ]; then printf '%s\n' The\ session\ was\ started\ on\ another\ tmux\ server.\ Attach\ to\ it\ with:\ TMUX\=\ tmux\ attach-session\ -t\ home_arpa_lab >&2; else tmux -u switch-client -t home_arpa_lab; fi
   fi
 
 
