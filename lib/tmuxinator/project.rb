@@ -790,6 +790,13 @@ module Tmuxinator
         end
       end
 
+      environment.each do |key, value|
+        if value.is_a?(Array) || value.is_a?(Hash)
+          raise "Your project file's 'environment' has an invalid value for " \
+                "#{key.to_s.inspect}: expected a scalar."
+        end
+      end
+
       return unless environment_supported?
 
       environment.map do |key, value|

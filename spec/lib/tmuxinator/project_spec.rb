@@ -1901,6 +1901,29 @@ describe Tmuxinator::Project do
         end
       end
 
+      { "list" => ["a"], "mapping" => { "a" => "b" } }.each do |type, value|
+        it "rejects a #{type} as an environment variable value" do
+          environment["MODE"] = value
+
+          expect { project.tmux_new_session_command }.to raise_error(
+            "Your project file's 'environment' has an invalid value for " \
+            '"MODE": expected a scalar.'
+          )
+        end
+
+        it "rejects a #{type} as an environment variable value on tmux 3.1" do
+          environment["MODE"] = value
+          allow(project).to receive_messages(
+            tmux_version: 3.1, server_version: 3.1, tmux_has_session?: false
+          )
+
+          expect { project.render }.to raise_error(
+            "Your project file's 'environment' has an invalid value for " \
+            '"MODE": expected a scalar.'
+          )
+        end
+      end
+
       it "omits the options and warns in the script on a tmux 3.1 client" do
         allow(project).to receive_messages(tmux_version: 3.1)
 
