@@ -70,6 +70,21 @@ describe Tmuxinator::Project do
     end
   end
 
+  describe "#validate!" do
+    it "treats a null environment as unset" do
+      project.yaml["environment"] = nil
+
+      expect(project.validate!).to eq(project)
+      expect(project).not_to be_environment
+    end
+
+    it "accepts an environment that is not a mapping" do
+      project.yaml["environment"] = ["PROJECT=/home/me/dev/ensemble"]
+
+      expect(project.validate!).to eq(project)
+    end
+  end
+
   describe "#kill" do
     it "stops a project with an invalid window command" do
       project = described_class.new(
@@ -87,6 +102,16 @@ describe Tmuxinator::Project do
 
     it "renders the tmux config" do
       expect(project.render).to_not be_empty
+    end
+
+    { "string" => "MODE=dev", "list" => ["MODE=dev"] }.each do |type, value|
+      it "rejects an environment given as a #{type}" do
+        project.yaml["environment"] = value
+
+        expect(project).not_to be_environment
+        expect { project.render }.
+          to raise_error("Your project file's 'environment' must be a mapping.")
+      end
     end
 
     it "renders focused pane selection for a window" do
@@ -116,6 +141,32 @@ describe Tmuxinator::Project do
     context "wemux" do
       it "renders the wemux config" do
         expect(wemux_project.render).to_not be_empty
+      end
+
+      it "warns in the script when the session environment is unsupported" do
+        wemux_project.yaml["environment"] = { "MODE" => "dev" }
+        allow(wemux_project).to receive_messages(
+          tmux_version: 3.2, server_version: 3.1
+        )
+
+        expect(wemux_project.render).
+          to include(wemux_project.environment_not_supported_warning)
+      end
+
+      it "guards session creation when a session environment is configured" do
+        allow(wemux_project).to receive_messages(
+          tmux_version: 3.2, server_version: 3.2
+        )
+
+        expect(wemux_project.render.lines).
+          to include("  TMUX= #{wemux_project.tmux_new_session_command}\n")
+
+        wemux_project.yaml["environment"] = { "MODE" => "dev" }
+
+        expect(wemux_project.render.lines).to include(
+          "  TMUX= #{wemux_project.tmux_new_session_command}" \
+          "#{wemux_project.tmux_new_session_check}\n"
+        )
       end
 
       it "renders focused pane selection for a window" do
@@ -1266,6 +1317,16 @@ describe Tmuxinator::Project do
         "printf '%s\\n' \"$line\"; done)\" | grep -qxF #{identity} || "
     end
 
+    it "ignores the session environment without warning" do
+      project = appending("environment" => { "MODE" => "dev" })
+      allow(project).to receive_messages(tmux_version: 3.1)
+
+      expect(project.render).not_to include(
+        "-e #{'MODE=dev'.shellescape}",
+        project.environment_not_supported_warning
+      )
+    end
+
     it "targets it by ID, whatever its name" do
       project = appending
       allow(project).to receive_messages(tmux_config: {})
@@ -1783,6 +1844,77 @@ describe Tmuxinator::Project do
 
       it "returns command to for new detached session without a window name" do
         expect(project.tmux_new_session_command).to eq command
+      end
+    end
+
+    context "with session environment variables" do
+      let(:environment) do
+        { "PROJECT" => "/home/me/dev/ensemble", "MODE" => "dev" }
+      end
+
+      before do
+        project.yaml["environment"] = environment
+        allow(project).to receive_messages(
+          tmux_version: 3.2, server_version: 3.2
+        )
+      end
+
+      it "adds an option for each variable after the session name" do
+        expect(project.tmux_new_session_command.shellsplit).to eq(
+          executable.shellsplit + [
+            "new-session", "-d", "-s", session, "-e",
+            "PROJECT=/home/me/dev/ensemble", "-e", "MODE=dev", "-n", window,
+          ]
+        )
+      end
+
+      it "escapes the assignment for tmux and the shell" do
+        environment["LITERAL"] = "a 'quote' $HOME #S;"
+        argument = "LITERAL=a 'quote' $HOME #S\\;"
+
+        expect(project.tmux_new_session_command).
+          to include("-e #{argument.shellescape} ")
+      end
+
+      it "preserves a backslash before a trailing semicolon" do
+        environment["LITERAL"] = "a\\;"
+
+        expect(project.tmux_new_session_command.shellsplit).
+          to include("LITERAL=a\\\\;")
+      end
+
+      it "converts numbers, booleans, and null to strings" do
+        environment.merge!("COUNT" => 3, "ENABLED" => false, "EMPTY" => nil)
+
+        expect(project.tmux_new_session_command.shellsplit).
+          to include("COUNT=3", "ENABLED=false", "EMPTY=")
+      end
+
+      ["", "MODE=dev"].each do |name|
+        it "rejects the invalid environment variable name #{name.inspect}" do
+          environment[name] = "value"
+
+          expect { project.tmux_new_session_command }.to raise_error(
+            "Your project file's 'environment' has an invalid name: " \
+            "#{name.inspect}"
+          )
+        end
+      end
+
+      it "omits the options and warns in the script on a tmux 3.1 client" do
+        allow(project).to receive_messages(tmux_version: 3.1)
+
+        expect(project.tmux_new_session_command).to eq(command)
+        expect(project.render).
+          to include(project.environment_not_supported_warning)
+      end
+
+      it "omits the options and warns in the script on a tmux 3.1 server" do
+        allow(project).to receive_messages(server_version: 3.1)
+
+        expect(project.tmux_new_session_command).to eq(command)
+        expect(project.render).
+          to include(project.environment_not_supported_warning)
       end
     end
 
