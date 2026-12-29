@@ -41,6 +41,11 @@ jobs:
           ruby-version: '4.0'
           bundler-cache: true
 
+      - name: Install zsh
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y zsh
+
       - name: Unit tests
         run: bundle exec rake unit
 
@@ -84,6 +89,11 @@ jobs:
         with:
           ruby-version: ${{ matrix.ruby-version }}
           bundler-cache: true
+
+      - name: Install zsh
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y zsh
 
       - name: Compatibility tests
         run: |
