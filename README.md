@@ -342,8 +342,11 @@ project:
   windows, in a new session or with `--append`.
 - `on_project_restart` runs when `tmuxinator start` finds an existing session.
 - `on_project_exit` runs at the end of the start script. Outside tmux, that is
-  after you detach or the session ends. With `--no-attach`, `attach: false` or
-  `--append`, or from inside tmux, it runs right after startup.
+  after you detach or the session ends. Closing the terminal in which `start`
+  attached can skip it, even if the session keeps running. If the hook has to
+  run, detach normally and wait for it to finish before you close the terminal.
+  With `--no-attach`, `attach: false` or `--append`, or from inside tmux, it
+  runs right after startup.
 - `on_project_stop` runs on `tmuxinator stop` and `tmuxinator stop-all`, if the
   session is running.
 
