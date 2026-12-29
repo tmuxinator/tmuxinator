@@ -51,7 +51,8 @@ module Tmuxinator
     end
     private_class_method :yaml_plain?
 
-    # What a newer client says of a server too old to answer it
+    # What a newer client says of a server too old to answer it, some with an
+    # exit status of 0
     TOO_OLD_SERVER = "server version is too old for client"
     OLD_SERVER_MSG =
       "The running tmux server is older than the tmux client. Restart it by " \
@@ -62,13 +63,14 @@ module Tmuxinator
     # its status. A single string is run by a shell, several arguments are run
     # without one. +tmux+ is the tmux command, with its options, that +command+
     # runs. +quiet+ drops what it writes to stderr. Stops tmuxinator when the
-    # server is too old for a client that would hang on it.
+    # server is too old for the client to read: the missing answer would pass
+    # for "no sessions".
     def self.read_tmux(*command, tmux: "tmux", quiet: false)
       output, errors, status = run_to_files(*command)
-      if errors.include?(TOO_OLD_SERVER) &&
-         hanging_client?(tmux)
+      if errors.include?(TOO_OLD_SERVER)
         Kernel.abort(format(OLD_SERVER_MSG, tmux))
       end
+
       # To the descriptor that tmux itself would have written to
       STDERR.write(errors) unless quiet # rubocop:disable Style/GlobalStdStream
       [output, status]
@@ -104,16 +106,7 @@ module Tmuxinator
         end
       end
     end
-
-    # Whether the client is 3.2 to 3.5a. Older and newer ones do not hang on
-    # an old server, and work with it in part, so they carry on. One whose
-    # version cannot be read is taken to be one that hangs.
-    def self.hanging_client?(tmux)
-      output = version_output(tmux)
-      version = output[/\Atmux (?:next-)?(master|\d+\.\d+)/, 1]
-      version.nil? || version.to_f.between?(3.2, 3.5)
-    end
-    private_class_method :run_to_files, :hanging_client?
+    private_class_method :run_to_files
 
     def exit!(msg)
       puts msg
