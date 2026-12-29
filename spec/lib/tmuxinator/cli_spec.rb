@@ -1232,7 +1232,7 @@ describe Tmuxinator::Cli do
       editor = File.join(tmpdir, "editor")
       File.write(editor, "#!/bin/sh\nprintf '%s\\n' \"$@\" > args\n")
       File.chmod(0o755, editor)
-      ENV["EDITOR"] = "#{editor} --wait"
+      ENV["EDITOR"] = "./editor --wait"
 
       capture_io { cli.bootstrap(%w[edit mine]) }
 
@@ -2310,7 +2310,7 @@ describe Tmuxinator::Cli do
       before do
         File.write(editor, "#!/bin/sh\nprintf '%s\\0' \"$@\" >>'#{received}'\n")
         File.chmod(0o755, editor)
-        ENV["EDITOR"] = "#{editor} -x"
+        ENV["EDITOR"] = "./editor -x"
         allow(Kernel).to receive(:system).and_call_original
       end
 
@@ -2327,9 +2327,11 @@ describe Tmuxinator::Cli do
           cli = described_class.new([], {}, {})
           allow(cli).to receive_messages(yes?: true)
 
-          cli.new_project(name)
-          cli.edit(name)
-          cli.copy(name, "copy")
+          Dir.chdir(directory) do
+            cli.new_project(name)
+            cli.edit(name)
+            cli.copy(name, "copy")
+          end
 
           expect(File.binread(received)).to eq(("-x\0".b + path + "\0".b) * 3)
         end

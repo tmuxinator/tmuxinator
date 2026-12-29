@@ -22,7 +22,7 @@ describe "a failing new-session" do
   let(:project) do
     Tmuxinator::Project.new(
       "name" => "twice",
-      "tmux_command" => tmux,
+      "tmux_command" => tmux.shellescape,
       "on_project_exit" => "echo exit hook",
       "windows" => [{ "editor" => "vim" }, { "server" => "rails s" }]
     )

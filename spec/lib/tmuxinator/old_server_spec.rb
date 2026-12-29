@@ -18,7 +18,7 @@ describe "a tmux server older than the client" do
         #{script}
       SH
       File.chmod(0o755, path)
-    end
+    end.shellescape
   end
 
   after do

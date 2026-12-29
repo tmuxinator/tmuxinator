@@ -52,7 +52,7 @@ describe "the tmux version of a project with a tmux_command" do
         esac
       SH
       File.chmod(0o755, path)
-    end
+    end.shellescape
   end
 
   def times_asked
@@ -96,6 +96,13 @@ describe "the tmux version of a project with a tmux_command" do
     expect(script).to include("splitw default-path /tmp")
     expect(script).to include("set-option -t sample default-path /tmp")
     expect(script).to match(unsupported)
+  end
+
+  it "asks a tmux_command with a space in the executable path" do
+    fake_tmux("tmux", "tmux 1.6")
+    other = fake_tmux("other tmux", "tmux 3.8")
+
+    expect(project("tmux_command" => other).tmux_version).to eq(3.8)
   end
 
   it "writes for the newer tmux_command, not the older tmux" do
@@ -146,7 +153,7 @@ describe "the tmux version of a project with a tmux_command" do
       fake_tmux("tmux", "tmux 1.6")
       fake_tmux("other", "tmux 3.8")
 
-      asking = project("tmux_command" => format(command, dir: dir))
+      asking = project("tmux_command" => format(command, dir: dir.shellescape))
 
       expect(asking.tmux_version).to eq(3.8)
     end
