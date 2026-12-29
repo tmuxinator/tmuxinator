@@ -39,8 +39,13 @@ module Tmuxinator
       # ~/.config/tmuxinator unless $XDG_CONFIG_HOME has been configured to use
       # a custom value. (e.g. if $XDG_CONFIG_HOME is set to ~/my-config, the
       # return value will be ~/my-config/tmuxinator)
+      # An empty or relative value is ignored, as the XDG Base Directory
+      # Specification asks, so that it does not name a folder in the current one
       def xdg
         xdg_config_directory = ENV.fetch("XDG_CONFIG_HOME", "~/.config")
+        unless xdg_config_directory.start_with?("/", "~")
+          xdg_config_directory = "~/.config"
+        end
         config_home = File.expand_path(xdg_config_directory)
         File.join(config_home, "tmuxinator")
       end
