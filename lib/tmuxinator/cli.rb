@@ -693,6 +693,7 @@ module Tmuxinator
       else
         print_in_columns configs
       end
+      Project.warn_skipped_erb(configs) if options[:active]
     end
 
     desc "version", COMMANDS[:version]

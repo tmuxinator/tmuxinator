@@ -117,6 +117,7 @@ module Tmuxinator
         sessions = Config.active_sessions
         named = Config.configs(active: true, stored_names: true) -
                 own_server.keys
+        warn_skipped_erb(named)
         pairs = named.map do |config|
           name = plain_session_name(config)
           [config, name || listed_session(config, sessions)]
@@ -131,6 +132,18 @@ module Tmuxinator
         pairs.select { |_, session| sessions.include?(session) }.uniq(&:last) +
           own_server.compact.uniq(&:last).
           map { |config, (_, session)| [config, session] }
+      end
+
+      # Name the projects with "<%" in their file that are not among +active+.
+      # They may be running, but only running the ERB could tell. "default" is
+      # the template for new projects.
+      def warn_skipped_erb(active)
+        configs = Config.config_file_basenames.uniq - active - ["default"]
+        configs.select! { |config| config_content(config)&.b&.include?("<%") }
+        return if configs.empty?
+
+        warn 'Skipped without checking, as their files contain "<%" (ERB): ' \
+             "#{configs.join(', ')}"
       end
 
       # The projects among +configs+ whose tmux commands reach another server
@@ -179,7 +192,24 @@ module Tmuxinator
 
       def current?(project)
         # Compare bytes, as the locale may not be able to hold the name
-        project.stored_session_name.b == current_session_name.b
+        project.stored_session_name.b == current_session_name.b &&
+          on_current_server?(project)
+      end
+
+      # Whether the project uses the tmux server that plain "tmux" reaches. Also
+      # true if that is unknown: for another command than tmux, which is not run
+      # to find out, and before tmux 2.1, which gives no process ID.
+      def on_current_server?(project)
+        return true if project.tmux == "tmux" || !plain_tmux?(project)
+
+        servers = [project.tmux, "tmux"].map do |tmux|
+          Config.server_sessions(tmux).first.to_s
+        end
+        servers.include?("") || servers.uniq.one?
+      end
+
+      def plain_tmux?(project)
+        "#{project.tmux_command}#{project.tmux_options}".match?(PLAIN_TMUX)
       end
 
       # The running session that a file named like one belongs to
@@ -215,19 +245,23 @@ module Tmuxinator
         return unless yaml
 
         project = new(yaml)
-        command = "#{project.tmux_command}#{project.tmux_options}"
-        project if command.match?(PLAIN_TMUX)
+        project if plain_tmux?(project)
       rescue SyntaxError, StandardError
         nil
       end
 
-      # The content of a project file, or nil if it has ERB or is not a map
-      def plain_yaml(config)
+      # The text of a project file, or nil if it cannot be read
+      def config_content(config)
         path = Config.project(config)
-        return unless path && File.file?(path)
+        File.read(path) if path && File.file?(path)
+      rescue StandardError
+        nil
+      end
 
-        content = File.read(path)
-        return if content.include?("<%")
+      # The YAML map in a project file without ERB, if there is one
+      def plain_yaml(config)
+        content = config_content(config)
+        return if !content || content.include?("<%")
 
         yaml = YAML.safe_load(content, aliases: true)
         yaml if yaml.is_a?(Hash)

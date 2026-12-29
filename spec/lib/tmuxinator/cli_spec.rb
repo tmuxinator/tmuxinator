@@ -2110,6 +2110,71 @@ describe Tmuxinator::Cli do
     end
   end
 
+  describe "reporting projects skipped because of ERB" do
+    let(:erb) { "<% raise 'ERB was rendered' %>\n" }
+    let(:warning) do
+      'Skipped without checking, as their files contain "<%" (ERB): ' \
+        "api, blog\n"
+    end
+
+    around do |example|
+      Dir.mktmpdir do |dir|
+        @config_dir = dir
+        example.run
+      end
+    end
+
+    before do
+      allow(Tmuxinator::Config).to receive_messages(
+        directories: [@config_dir, @config_dir], xdg: @config_dir,
+        active_sessions: ["running"]
+      )
+      %w[api blog default running].each do |name|
+        File.write(File.join(@config_dir, "#{name}.yml"), erb)
+      end
+      expect(Tmuxinator::Project).not_to receive(:render_template)
+    end
+
+    it "names only skipped files when listing active projects" do
+      unreadable = File.join(@config_dir, "unreadable.yml")
+      File.write(unreadable, erb)
+      allow(File).to receive(:read).and_call_original
+      allow(File).to receive(:read).with(unreadable).and_raise(Errno::EACCES)
+
+      out, err = capture_io { cli.start(%w[list --active --newline]) }
+
+      expect(err).to eq(warning)
+      expect(out).to eq("tmuxinator projects:\nrunning\n")
+    end
+
+    it "names skipped files when stopping without confirmation" do
+      expect(Tmuxinator::Config).to receive(:validate).
+        with(name: "running").and_return(project)
+      allow(project).to receive(:kill).and_return("kill running")
+
+      out, err = capture_io { cli.start(%w[stop-all -y]) }
+
+      expect(err).to eq(warning)
+      expect(out).to be_empty
+    end
+
+    it "prints no warning when listing all projects" do
+      _out, err = capture_io { cli.start(%w[list --newline]) }
+
+      expect(err).to be_empty
+    end
+
+    it "prints no warning when there are no files with ERB" do
+      %w[api blog default running].each do |name|
+        File.write(File.join(@config_dir, "#{name}.yml"), "name: #{name}\n")
+      end
+
+      _out, err = capture_io { cli.start(%w[list --active --newline]) }
+
+      expect(err).to be_empty
+    end
+  end
+
   describe "#version" do
     before do
       ARGV.replace(["version"])

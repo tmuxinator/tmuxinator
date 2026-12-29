@@ -494,7 +494,9 @@ describe Tmuxinator::Project do
           allow(Tmuxinator::Config).to receive(:validate) do |name:|
             named.fetch(name) { raise "should not load #{name}" }
           end
-          allow(described_class).to receive_messages(current_session_name: "")
+          allow(described_class).to receive_messages(
+            current_session_name: "", warn_skipped_erb: nil
+          )
 
           expect(described_class.active).to eq(
             [["a.b", "a_b"], ["web", "web"], ["renamed", "api"]]
@@ -542,6 +544,7 @@ describe Tmuxinator::Project do
           }.each do |config, content|
             File.write(File.join(@dir, "#{config}.yml"), content)
           end
+          allow(described_class).to receive(:warn_skipped_erb)
           default_sessions = ["conf", "idle", "side", "web"]
           allow(Tmuxinator::Config).to receive_messages(
             directories: [@dir], active_sessions: default_sessions
@@ -565,6 +568,71 @@ describe Tmuxinator::Project do
             [["conf", "conf"], ["web", "web"], ["renamed", "a_b"],
              ["side", "side"], ["wrapped", "wrapped"]]
           )
+        end
+
+        [%w[current other], %w[other current]].each do |configs|
+          it "stops its own session last for #{configs.join(', ')}" do
+            current = project_named("side")
+            other = project_named("side")
+            other.yaml["socket_name"] = "side"
+            allow(Tmuxinator::Config).to receive(:validate) do |name:|
+              name == "current" ? current : other
+            end
+            allow(described_class).to receive(:current_session_name).
+              and_return("side")
+            allow(current).to receive(:kill).and_return("kill current")
+            allow(other).to receive(:kill).and_return("kill other")
+
+            expect(Tmuxinator::Config).to receive(:server_sessions).
+              with("tmux -L side").once.and_return(["2", ["side"]])
+            expect(Tmuxinator::Config).to receive(:server_sessions).
+              with("tmux").once.and_return(["1", ["side"]])
+            expect(Kernel).to receive(:system).with("kill other").ordered
+            expect(Kernel).to receive(:system).with("kill current").ordered
+
+            described_class.stop_all(configs)
+          end
+        end
+
+        [["", ""], ["1", "1"]].each do |own_id, id|
+          it "stops its session last for the server IDs #{[own_id, id]}" do
+            current = project_named("side")
+            current.yaml["socket_name"] = "side"
+            other = project_named("web")
+            other.yaml["socket_path"] = "/tmp/own"
+            allow(Tmuxinator::Config).to receive(:validate) do |name:|
+              name == "side" ? current : other
+            end
+            allow(described_class).to receive(:current_session_name).
+              and_return("side")
+            allow(current).to receive(:kill).and_return("kill side")
+            allow(other).to receive(:kill).and_return("kill web")
+
+            expect(Tmuxinator::Config).to receive(:server_sessions).
+              with("tmux -L side").once.and_return([own_id, ["side"]])
+            expect(Tmuxinator::Config).to receive(:server_sessions).
+              with("tmux").once.and_return([id, ["side"]])
+            expect(Tmuxinator::Config).not_to receive(:server_sessions).
+              with("tmux -S /tmp/own")
+            expect(Kernel).to receive(:system).with("kill web").ordered
+            expect(Kernel).to receive(:system).with("kill side").ordered
+
+            described_class.stop_all(%w[side web])
+          end
+        end
+
+        it "does not run another command than tmux for the order" do
+          current = project_named("side")
+          current.yaml["tmux_command"] = "wrapper"
+          allow(Tmuxinator::Config).to receive(:validate).and_return(current)
+          allow(described_class).to receive(:current_session_name).
+            and_return("side")
+          allow(current).to receive(:kill).and_return("kill side")
+
+          expect(Tmuxinator::Config).not_to receive(:server_sessions)
+          expect(Kernel).to receive(:system).with("kill side").twice
+
+          described_class.stop_all(%w[side again])
         end
 
         ["other", "wemux", "env tmux", "tmux -L a; other", "tmux $(other)",
