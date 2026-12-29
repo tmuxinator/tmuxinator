@@ -6,5 +6,8 @@
   # Run on_project_stop command
   <%= hook_on_project_stop %>
 
-  <%= tmux_kill_session_command %>
+  # The hook may already have ended the session.
+  if <%= tmux_has_session_command %>; then
+    <%= tmux_kill_session_command %>
+  fi
 <%- end -%>

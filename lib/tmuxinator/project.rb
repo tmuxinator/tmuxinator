@@ -336,7 +336,9 @@ module Tmuxinator
       stored_form(name.shellsplit.join) if name?
     end
 
-    # The session part of a target such as "session:1", escaped for the shell
+    # The session part of a target such as "session:1", escaped for the shell.
+    # tmux 2.1 and later take "=name" as that session alone; without it, a
+    # missing session matches another whose name begins with the same text.
     def tmux_session_target
       return current_session_id.shellescape if append_by_id?
 
@@ -484,7 +486,7 @@ module Tmuxinator
       # Please see issue #564.
       unescaped_name = stored_form(name.shellsplit.join(""))
 
-      !(sessions !~ /^#{Regexp.escape(unescaped_name)}:/) ||
+      listed_session?(sessions, unescaped_name) ||
         utf8_session?(unescaped_name)
     end
 
@@ -563,7 +565,7 @@ module Tmuxinator
     end
 
     def window(index)
-      append? ? ":#{index}" : "#{name}:#{index}"
+      append? ? ":#{index}" : "#{tmux_session_target}:#{index}"
     end
 
     def send_pane_command(cmd, window_index, _pane_index)
@@ -729,6 +731,12 @@ module Tmuxinator
       "#{tmux} kill-session -t #{tmux_session_argument}"
     end
 
+    # Whether the project's session is still there when the stop script runs.
+    # The on_project_stop hook may already have ended it.
+    def tmux_has_session_command
+      "#{tmux} has-session -t #{tmux_session_argument} 2>/dev/null"
+    end
+
     def enable_pane_titles?
       yaml["enable_pane_titles"]
     end
@@ -867,16 +875,10 @@ module Tmuxinator
       stored_form(name.shellsplit.join, listed: false)
     end
 
-    # Whether tmux would read the name as something other than a session name,
-    # or not match it, unless told to match it exactly with "=" (tmux 2.1+)
+    # tmux 2.1 and later match "=name" as that session alone. Older tmux has
+    # no such form.
     def exact_target?
-      return false unless name?
-
-      session = name.shellsplit.join
-      special = session.start_with?("=", "@", "%") ||
-                ["~", "{marked}", "{mouse}"].include?(session) ||
-                session.include?("\\") || stored_form(session).include?("\\")
-      special && server_version >= 2.1
+      name? && server_version.to_f >= 2.1
     end
 
     # Whether to target the current session by its ID, which finds it whatever
@@ -917,7 +919,14 @@ module Tmuxinator
 
       output, = Util.read_tmux("#{tmux} -u ls", tmux: tmux, quiet: true)
       sessions = output.dup.force_encoding(Encoding::UTF_8).scrub
-      !(sessions !~ /^#{Regexp.escape(name)}:/)
+      listed_session?(sessions, name)
+    end
+
+    # `tmux ls` prints "name: N windows ...". Match the name and that colon,
+    # so "api" is not taken for "api:staging" on tmux 3.8, which allows ":"
+    # in a session name.
+    def listed_session?(sessions, name)
+      sessions.match?(/^#{Regexp.escape(name)}: /)
     end
 
     def blank?(object)

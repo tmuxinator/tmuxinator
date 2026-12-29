@@ -117,13 +117,13 @@ describe Tmuxinator::Project do
     it "renders focused pane selection for a window" do
       project.yaml["windows"][0]["editor"]["focused_pane"] = 2
 
-      expect(project.render).to include("select-pane -t sample:0.2")
+      expect(project.render).to include("select-pane -t \\=sample:0.2")
     end
 
     it "renders startup pane selection when configured" do
       project.yaml["startup_pane"] = 3
 
-      expect(project.render).to include("select-pane -t sample:0.3")
+      expect(project.render).to include("select-pane -t \\=sample:0.3")
     end
 
     it "preserves first-pane startup selection when startup_pane is omitted" do
@@ -134,8 +134,8 @@ describe Tmuxinator::Project do
         { "guard" => "bundle exec guard" }
       ]
 
-      expect(project.render).to include("select-pane -t sample:0.1")
-      expect(project.render).to include("select-pane -t sample:editor.0")
+      expect(project.render).to include("select-pane -t \\=sample:0.1")
+      expect(project.render).to include("select-pane -t \\=sample:editor.0")
     end
 
     context "wemux" do
@@ -172,7 +172,7 @@ describe Tmuxinator::Project do
       it "renders focused pane selection for a window" do
         wemux_project.yaml["windows"][0]["editor"]["focused_pane"] = 2
 
-        expect(wemux_project.render).to include("select-pane -t wemux:0.2")
+        expect(wemux_project.render).to include("select-pane -t \\=wemux:0.2")
       end
     end
 
@@ -275,9 +275,10 @@ describe Tmuxinator::Project do
       end
     end
 
-    it "leaves other names as they are" do
+    it "targets other names exactly too" do
       ["a=b", "a@b", "~work", "!", "c++"].each do |name|
-        expect(project_named(name).tmux_session_target).to eq(name.shellescape)
+        expect(project_named(name).tmux_session_target).
+          to eq("=#{name}".shellescape)
       end
     end
 
@@ -352,7 +353,7 @@ describe Tmuxinator::Project do
               expect(project.tmux_has_session?(project.name)).to be true
               # 3.4 lists one more backslash than a target takes
               given = tmux.to_s == "3.4" ? stored.sub("\\\\$", "\\$") : stored
-              target = stored.include?("\\") ? "=#{given}" : name
+              target = version.to_f >= 2.1 ? "=#{given}" : name
               expect(project.tmux_session_target).to eq(target.shellescape)
             end
           end
@@ -361,7 +362,7 @@ describe Tmuxinator::Project do
           project = project_named("a$1$")
 
           expect(project.stored_session_name).to eq("a$1$")
-          expect(project.tmux_session_target).to eq("a$1$".shellescape)
+          expect(project.tmux_session_target).to eq("=a$1$".shellescape)
         end
       end
     end
@@ -430,6 +431,8 @@ describe Tmuxinator::Project do
 
       it "targets the name as before" do
         expect(project_named("@1").tmux_session_target).to eq("@1".shellescape)
+        expect(project_named("shop").tmux_session_target).
+          to eq("shop".shellescape)
       end
     end
 
@@ -953,6 +956,20 @@ describe Tmuxinator::Project do
         expect(project.tmux_has_session?("foobar")).to be false
       end
     end
+
+    context "a session name that contains a colon" do
+      before do
+        cmd = "#{project.tmux} ls"
+        resp = "api:staging: 1 windows\n"
+        allow(Tmuxinator::Util).to receive(:read_tmux).
+          with(cmd, tmux: project.tmux, quiet: true).and_return([resp])
+      end
+
+      it "does not take api:staging for the session api" do
+        expect(project.tmux_has_session?("api")).to be false
+        expect(project.tmux_has_session?("api:staging")).to be true
+      end
+    end
   end
 
   describe "#windows" do
@@ -1418,6 +1435,10 @@ describe Tmuxinator::Project do
         }
       end
 
+      before do
+        allow(Tmuxinator::Config).to receive_messages(version: 1.7)
+      end
+
       it "targets an existing session by name, with no check" do
         answers["tmux ls"] = "a_b: 1 windows\n"
 
@@ -1433,11 +1454,13 @@ describe Tmuxinator::Project do
   end
 
   describe "#startup_window" do
+    before { allow(Tmuxinator::Config).to receive_messages(version: 3.5) }
+
     context "startup window specified" do
       it "gets the startup window from project config" do
         project.yaml["startup_window"] = "logs"
 
-        expect(project.startup_window).to eq("sample:logs")
+        expect(project.startup_window).to eq("=sample:logs".shellescape)
       end
     end
 
@@ -1445,18 +1468,20 @@ describe Tmuxinator::Project do
       it "returns base index instead" do
         allow(project).to receive_messages(base_index: 8)
 
-        expect(project.startup_window).to eq("sample:8")
+        expect(project.startup_window).to eq("=sample:8".shellescape)
       end
     end
   end
 
   describe "#tmux_startup_pane_command" do
+    before { allow(Tmuxinator::Config).to receive_messages(version: 3.5) }
+
     context "with integer" do
       it "returns command with index" do
         project.yaml["startup_pane"] = 1
 
         expect(project.tmux_startup_pane_command).
-          to match("select-pane -t sample:0.1")
+          to match("select-pane -t \\\\=sample:0.1")
       end
     end
 
@@ -1465,7 +1490,7 @@ describe Tmuxinator::Project do
         project.yaml["startup_pane"] = nil
 
         expect(project.tmux_startup_pane_command).
-          to eq("tmux -f ~/.tmux.mac.conf -L foo select-pane -t sample:0.0")
+          to eq("tmux -f ~/.tmux.mac.conf -L foo select-pane -t \\=sample:0.0")
       end
     end
 
@@ -1474,12 +1499,14 @@ describe Tmuxinator::Project do
         project.yaml["startup_pane"] = ""
 
         expect(project.tmux_startup_pane_command).
-          to eq("tmux -f ~/.tmux.mac.conf -L foo select-pane -t sample:0.0")
+          to eq("tmux -f ~/.tmux.mac.conf -L foo select-pane -t \\=sample:0.0")
       end
     end
   end
 
   describe "a startup_window that tmux would not find by name" do
+    before { allow(Tmuxinator::Config).to receive_messages(version: 3.5) }
+
     def project_starting_in(window, **yaml)
       windows = [{ "first" => "vim" }, { window => "vim" }]
       described_class.new(
@@ -1498,15 +1525,15 @@ describe Tmuxinator::Project do
       it "selects #{window} by its index" do
         project = project_starting_in(window)
 
-        expect(project.startup_window.shellsplit).to eq(["s:2"])
-        expect(project.tmux_startup_pane_command).to end_with("-t s:2.0")
+        expect(project.startup_window.shellsplit).to eq(["=s:2"])
+        expect(project.tmux_startup_pane_command).to end_with("-t \\=s:2.0")
       end
     end
 
     ["editor", "a:b", "!x", "$x", "a b", "{x}", "~", "a=b"].each do |window|
       it "selects #{window} by name" do
         expect(project_starting_in(window).startup_window.shellsplit).
-          to eq(["s:#{window}"])
+          to eq(["=s:#{window}"])
       end
     end
 
@@ -1514,7 +1541,7 @@ describe Tmuxinator::Project do
       it "selects a.b given as #{quoted} by its index" do
         project = project_starting_in("a.b", startup_window: quoted)
 
-        expect(project.startup_window.shellsplit).to eq(["s:2"])
+        expect(project.startup_window.shellsplit).to eq(["=s:2"])
       end
     end
 
@@ -1526,7 +1553,7 @@ describe Tmuxinator::Project do
           "a", windows: windows, startup_window: value
         )
 
-        expect(project.startup_window.shellsplit).to eq(["s:3"])
+        expect(project.startup_window.shellsplit).to eq(["=s:3"])
       end
     end
 
@@ -1535,23 +1562,25 @@ describe Tmuxinator::Project do
       it "leaves #{index.inspect} to tmux, even if a window has that name" do
         project = project_starting_in("1", startup_window: index)
 
-        expect(project.startup_window.shellsplit).to eq(["s:1"])
+        expect(project.startup_window.shellsplit).to eq(["=s:1"])
       end
     end
 
     it "keeps a value that names no configured window" do
       project = project_starting_in("web", startup_window: "!")
 
-      expect(project.startup_window.shellsplit).to eq(["s:!"])
+      expect(project.startup_window.shellsplit).to eq(["=s:!"])
     end
   end
 
   describe "#startup_pane" do
+    before { allow(Tmuxinator::Config).to receive_messages(version: 3.5) }
+
     context "with startup pane configured" do
       it "returns the configured pane target" do
         project.yaml["startup_pane"] = 1
 
-        expect(project.startup_pane).to eq("sample:0.1")
+        expect(project.startup_pane).to eq("=sample:0.1".shellescape)
       end
     end
 
@@ -1559,7 +1588,7 @@ describe Tmuxinator::Project do
       it "returns the first pane in the startup window" do
         project.yaml["startup_pane"] = nil
 
-        expect(project.startup_pane).to eq("sample:0.0")
+        expect(project.startup_pane).to eq("=sample:0.0".shellescape)
       end
     end
 
@@ -1567,14 +1596,16 @@ describe Tmuxinator::Project do
       it "treats the pane as unset" do
         project.yaml["startup_pane"] = ""
 
-        expect(project.startup_pane).to eq("sample:0.0")
+        expect(project.startup_pane).to eq("=sample:0.0".shellescape)
       end
     end
   end
 
   describe "#window" do
+    before { allow(Tmuxinator::Config).to receive_messages(version: 3.5) }
+
     it "gets the window and index for tmux" do
-      expect(project.window(1)).to eq "sample:1"
+      expect(project.window(1)).to eq "=sample:1".shellescape
     end
 
     context "with append set" do
@@ -1610,6 +1641,8 @@ describe Tmuxinator::Project do
   end
 
   describe "#send_keys" do
+    before { allow(Tmuxinator::Config).to receive_messages(version: 3.5) }
+
     context "no command for window" do
       it "returns empty string" do
         expect(project.send_keys("", 1)).to be_empty
@@ -1619,12 +1652,14 @@ describe Tmuxinator::Project do
     context "command for window is not empty" do
       it "returns the tmux command" do
         expect(project.send_keys("vim", 1)).to \
-          eq "tmux -f ~/.tmux.mac.conf -L foo send-keys -t sample:1 vim C-m"
+          eq "tmux -f ~/.tmux.mac.conf -L foo send-keys -t \\=sample:1 vim C-m"
       end
     end
   end
 
   describe "#send_pane_command" do
+    before { allow(Tmuxinator::Config).to receive_messages(version: 3.5) }
+
     context "no command for pane" do
       it "returns empty string" do
         expect(project.send_pane_command("", 0, 0)).to be_empty
@@ -1634,7 +1669,7 @@ describe Tmuxinator::Project do
     context "command for pane is not empty" do
       it "returns the tmux command" do
         expect(project.send_pane_command("vim", 1, 0)).to \
-          eq "tmux -f ~/.tmux.mac.conf -L foo send-keys -t sample:1 vim C-m"
+          eq "tmux -f ~/.tmux.mac.conf -L foo send-keys -t \\=sample:1 vim C-m"
       end
     end
   end
@@ -1677,12 +1712,16 @@ describe Tmuxinator::Project do
   end
 
   describe "#commands" do
+    before { allow(Tmuxinator::Config).to receive_messages(version: 3.5) }
+
     let(:window) { project.windows.keep_if { |w| w.name == "shell" }.first }
 
     it "splits commands into an array" do
       commands = [
-        "tmux -f ~/.tmux.mac.conf -L foo send-keys -t sample:1 git\\ pull C-m",
-        "tmux -f ~/.tmux.mac.conf -L foo send-keys -t sample:1 git\\ merge C-m"
+        "tmux -f ~/.tmux.mac.conf -L foo send-keys -t \\=sample:1 " \
+        "git\\ pull C-m",
+        "tmux -f ~/.tmux.mac.conf -L foo send-keys -t \\=sample:1 " \
+        "git\\ merge C-m",
       ]
       expect(window.commands).to eq(commands)
     end
@@ -1763,7 +1802,8 @@ describe Tmuxinator::Project do
       command = project.tmux_attach_inside_command
 
       expect(command).to include(
-        "else tmux -f ~/.tmux.mac.conf -L foo -u switch-client -t sample; fi"
+        "else tmux -f ~/.tmux.mac.conf -L foo -u switch-client " \
+        "-t \\=sample:; fi"
       )
     end
 
@@ -1772,7 +1812,7 @@ describe Tmuxinator::Project do
 
       expect(hint).to include("started on another tmux server")
       expect(hint).to include(
-        "TMUX= tmux -f ~/.tmux.mac.conf -L foo attach-session -t sample"
+        "TMUX= tmux -f ~/.tmux.mac.conf -L foo attach-session -t \\=sample:"
       )
     end
 
@@ -1781,7 +1821,8 @@ describe Tmuxinator::Project do
 
       expect(rendered).to include(
         "if [ -z \"$TMUX\" ]; then\n" \
-        "    tmux -f ~/.tmux.mac.conf -L foo -u attach-session -t sample\n" \
+        "    tmux -f ~/.tmux.mac.conf -L foo -u attach-session " \
+        "-t \\=sample:\n" \
         "  else\n    #{project.tmux_attach_inside_command}\n  fi"
       )
     end
@@ -1950,9 +1991,11 @@ describe Tmuxinator::Project do
   end
 
   describe "tmux_kill_session_command" do
+    before { allow(Tmuxinator::Config).to receive_messages(version: 3.5) }
+
     let(:command) { "#{executable} kill-session -t #{session}" }
     let(:executable) { project.tmux }
-    let(:session) { project.name }
+    let(:session) { project.tmux_session_argument }
 
     context "when first window has a name" do
       it "returns command to start a new detached session" do
