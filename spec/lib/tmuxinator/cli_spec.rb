@@ -1114,9 +1114,8 @@ describe Tmuxinator::Cli do
       let(:path) { File.join(Dir.tmpdir, "#{name}.yml") }
 
       before do
-        allow(Tmuxinator::Config).to receive(:default_project).and_call_original
-        allow(Tmuxinator::Config).to receive(:default_project).
-          with(name).and_return(path)
+        allow(Tmuxinator::Config).to receive(:project).with(name).
+          and_return(path)
         ARGV.replace(["edit", name])
         allow(File).to receive(:exist?).with(anything).and_call_original
         allow(File).to receive(:exist?).with(path).and_return(false)
@@ -1166,9 +1165,8 @@ describe Tmuxinator::Cli do
       let(:path) { File.join(Dir.tmpdir, "#{name}.yml") }
 
       before do
-        allow(Tmuxinator::Config).to receive(:default_project).and_call_original
-        allow(Tmuxinator::Config).to receive(:default_project).
-          with(name).and_return(path)
+        allow(Tmuxinator::Config).to receive(:project).with(name).
+          and_return(path)
         FileUtils.remove_file(path) if File.exist?(path)
         expect(described_class.new.generate_project_file(name, path)).to eq path
 
@@ -1187,6 +1185,44 @@ describe Tmuxinator::Cli do
         capture_io { cli.start }
 
         expect(File.read(path)).to match %r{#{extra}}
+      end
+    end
+  end
+
+  describe "choosing the project file" do
+    around do |example|
+      Dir.mktmpdir do |dir|
+        @xdg = "#{dir}/xdg"
+        @home = "#{dir}/home"
+        FileUtils.mkdir_p(["#{@xdg}/archive", @home])
+        example.run
+      end
+    end
+
+    before do
+      allow(Tmuxinator::Config).to receive_messages(
+        environment?: false, environment: "", xdg: @xdg, home: @home
+      )
+    end
+
+    ["edit", "open", "new"].each do |command|
+      {
+        "in the older folder" => "home/old.yml",
+        "in a sub-folder" => "xdg/archive/old.yml",
+        "with the .yaml extension" => "xdg/old.yaml"
+      }.each do |place, file|
+        it "makes `#{command}` use a file #{place}, as `start` does" do
+          path = "#{File.dirname(@xdg)}/#{file}"
+          File.write(path, "name: old\n")
+          expect(Kernel).to receive(:system).
+            with("/bin/sh", "-c", '$EDITOR "$1"', "sh", path).and_return(true)
+
+          ARGV.replace([command, "old"])
+          capture_io { cli.start }
+
+          expect(Dir["#{File.dirname(@xdg)}/**/*.{yml,yaml}"]).to eq([path])
+          expect(File.read(path)).to eq("name: old\n")
+        end
       end
     end
   end
