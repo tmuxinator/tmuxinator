@@ -238,3 +238,78 @@ describe "Bash completion" do
     expect(complete("start", "none", setup: setup)).to eq([])
   end
 end
+
+describe "Zsh completion" do
+  let(:script) do
+    File.expand_path("../../../completion/tmuxinator.zsh", __dir__)
+  end
+
+  before do
+    skip "zsh is not installed" unless system("zsh", "-fc", "true")
+  end
+
+  def read_zsh_until(output, pattern)
+    Timeout.timeout(15) do
+      buffer = +""
+      loop do
+        match = pattern.match(buffer)
+        break match if match
+
+        buffer << output.readpartial(4096)
+      end
+    end
+  end
+
+  # Types the line and Tab in an interactive Zsh, and returns the command line
+  def complete(line)
+    Dir.mktmpdir do |dir|
+      FileUtils.cp(script, File.join(dir, "_tmuxinator"))
+      File.write(File.join(dir, "rc"), <<~'ZSH')
+        PS1='READY> '
+        unset zle_bracketed_paste
+        tmuxinator() {
+          case "$1" in
+            commands)
+              print -rl -- 'new:Create it' 'start:Start it' 'stop:Stop it' ;;
+            completions)
+              print -rl -- alpha web:prod 'back\slash' ;;
+          esac
+        }
+        fpath=("$DIR" $fpath)
+        autoload -Uz compinit
+        compinit -D -u
+        show() { print -r -- "<<$BUFFER>>"; BUFFER=; }
+        zle -N show
+        bindkey '^X' show
+        bindkey '^I' complete-word
+      ZSH
+
+      env = { "DIR" => dir, "TERM" => "dumb" }
+      completed = nil
+      PTY.spawn(env, "zsh", "-f", "-i") do |output, input|
+        input.puts('. "$DIR/rc"')
+        read_zsh_until(output, /READY> /)
+        input.write("#{line}\t\cX")
+        completed = read_zsh_until(output, /<<(.*?)>>/m)[1]
+      end
+      completed
+    end
+  end
+
+  it "completes a project name with a colon" do
+    expect(complete("tmuxinator web")).to eq("tmuxinator web:prod ")
+  end
+
+  it "keeps a backslash in a project name" do
+    expect(complete("tmuxinator back")).to eq("tmuxinator back\\\\slash ")
+  end
+
+  it "still completes commands" do
+    expect(complete("tmuxinator ne")).to eq("tmuxinator new ")
+  end
+
+  it "completes project names after the aliases of stop and delete" do
+    expect(complete("tmuxinator st al")).to eq("tmuxinator st alpha ")
+    expect(complete("tmuxinator d al")).to eq("tmuxinator d alpha ")
+  end
+end
