@@ -461,6 +461,8 @@ module Tmuxinator
 
     desc "stop [PROJECT] [ARGS]", COMMANDS[:stop]
     map "st" => :stop
+    method_option :name, aliases: "-n",
+                         desc: "Stop the session started with this name"
     method_option "project-config", aliases: "-p",
                                     desc: "Path to project config file"
     method_option "suppress-tmux-version-warning",
@@ -470,7 +472,7 @@ module Tmuxinator
                          aliases: "-h",
                          desc: "Display usage information"
 
-    def stop(name = nil)
+    def stop(name = nil, *args)
       if options[:help]
         invoke :help, ["stop"]
         return
@@ -479,10 +481,13 @@ module Tmuxinator
       # project-config takes precedence over a named project in the case that
       # both are provided.
       if options["project-config"] || local_setting?(name)
+        args.unshift name if name
         name = nil
       end
 
       params = {
+        args: args,
+        custom_name: options[:name],
         name: name,
         project_config: options["project-config"]
       }
