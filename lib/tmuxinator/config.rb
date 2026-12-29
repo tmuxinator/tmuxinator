@@ -198,17 +198,16 @@ module Tmuxinator
       #
       # Example:
       #   $CONFIG_DIR/project.yml -> project
+      #   $CONFIG_DIR/other.yaml -> other
       #   $CONFIG_DIR/sub/project.yml -> sub/project
       #   $HOME_CONFIG_DIR/project.yml -> project
       #
       # @return [Array<String] a list of config file names
       def config_file_basenames
         directories.flat_map do |directory|
-          Dir["#{directory}/**/*.yml"].map do |path|
-            next if File.directory?(path)
-
-            path.gsub("#{directory}/", "").gsub(".yml", "")
-          end.compact
+          project_files(directory).map do |path|
+            relative_name(path, directory)
+          end
         end.sort
       end
 
@@ -357,14 +356,25 @@ module Tmuxinator
       end
 
       # The first pathname of the project named 'name' found while
-      # recursively searching 'directory'
+      # recursively searching 'directory'. The name may include sub-folders, as
+      # in config_file_basenames.
       def project_in(directory, name)
         return nil if String(directory).empty?
 
-        projects = Dir.glob("#{directory}/**/*.{yml,yaml}").sort
-        projects.detect do |project|
-          !File.directory?(project) && File.basename(project, ".*") == name
+        project_files(directory).detect do |path|
+          File.basename(path, ".*") == name ||
+            relative_name(path, directory) == name
         end
+      end
+
+      # Sorted pathnames of all project files in 'directory' and its sub-folders
+      def project_files(directory)
+        Dir.glob("#{directory}/**/*.{yml,yaml}").sort.
+          reject { |path| File.directory?(path) }
+      end
+
+      def relative_name(path, directory)
+        path.delete_prefix("#{directory}/").delete_suffix(File.extname(path))
       end
     end
   end

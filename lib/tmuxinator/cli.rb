@@ -311,7 +311,7 @@ module Tmuxinator
         if local
           Tmuxinator::Config::LOCAL_DEFAULTS[0]
         else
-          Tmuxinator::Config.default_project(name)
+          Tmuxinator::Config.project(name)
         end
       end
 

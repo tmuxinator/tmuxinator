@@ -519,6 +519,39 @@ describe Tmuxinator::Config, :in_tmpdir do
     end
   end
 
+  describe "project files in several folders" do
+    around do |example|
+      Dir.mktmpdir do |dir|
+        @xdg = "#{dir}/xdg"
+        @home = "#{dir}/home"
+        FileUtils.mkdir_p(["#{@xdg}/sub", "#{@home}/sub"])
+        FileUtils.touch(["#{@xdg}/api.yaml", "#{@xdg}/sub/web.yaml",
+                         "#{@home}/old.yml", "#{@home}/sub/old.yml"])
+        example.run
+      end
+    end
+
+    before do
+      allow(described_class).to receive_messages(
+        environment?: false, environment: "", xdg: @xdg, home: @home
+      )
+    end
+
+    it "lists .yaml files too" do
+      expect(described_class.configs).
+        to eq(["api", "old", "sub/old", "sub/web"])
+    end
+
+    it "finds every listed project by its name" do
+      files = described_class.configs.map do |name|
+        described_class.project(name)
+      end
+
+      expect(files).to eq(["#{@xdg}/api.yaml", "#{@home}/old.yml",
+                           "#{@home}/sub/old.yml", "#{@xdg}/sub/web.yaml"])
+    end
+  end
+
   describe "#local?" do
     it "checks if the given project exists" do
       path = described_class::LOCAL_DEFAULTS[0]
