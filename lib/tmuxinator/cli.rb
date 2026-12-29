@@ -401,6 +401,17 @@ module Tmuxinator
           !Tmuxinator::Config.exist?(name: word)
       end
 
+      def custom_session_name
+        name = options[:name]
+        # Not nil, which "--no-name" gives: that asks for the project's own name
+        if name == ""
+          raise Thor::MalformattedArgumentError,
+                "No value provided for option '--name'"
+        end
+
+        name
+      end
+
       def start_params(name = nil, *args)
         # project-config takes precedence over a named project in the case that
         # both are provided.
@@ -412,7 +423,7 @@ module Tmuxinator
         {
           args: args,
           attach: options[:attach],
-          custom_name: options[:name],
+          custom_name: custom_session_name,
           name: name,
           project_config: options["project-config"],
           append: options["append"],
@@ -427,6 +438,7 @@ module Tmuxinator
                              aliases: "-a",
                              desc: "Attach to tmux session after creation."
       method_option :name, aliases: "-n",
+                           lazy_default: "",
                            desc: "Give the session a different name"
       method_option :append, type: :boolean,
                              desc: "Appends the project windows and panes in " \
@@ -462,6 +474,7 @@ module Tmuxinator
     desc "stop [PROJECT] [ARGS]", COMMANDS[:stop]
     map "st" => :stop
     method_option :name, aliases: "-n",
+                         lazy_default: "",
                          desc: "Stop the session started with this name"
     method_option "project-config", aliases: "-p",
                                     desc: "Path to project config file"
@@ -487,7 +500,7 @@ module Tmuxinator
 
       params = {
         args: args,
-        custom_name: options[:name],
+        custom_name: custom_session_name,
         name: name,
         project_config: options["project-config"]
       }
