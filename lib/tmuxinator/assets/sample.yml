@@ -29,6 +29,10 @@ root: <%= defined?(local) && local ? "." : "~/" %>
 # Runs in each window and pane before window/pane specific commands. Useful for setting up interpreter versions.
 # pre_window: rbenv shell 2.0.0-p247
 
+# Set environment variables for the whole session (requires tmux 3.2 or newer).
+# environment:
+#   PROJECT: /home/me/dev/ensemble
+
 # Pass command line options to tmux. Useful for specifying a different tmux.conf.
 # tmux_options: -f ~/.tmux.mac.conf
 

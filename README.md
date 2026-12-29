@@ -135,6 +135,10 @@ root: ~/
 # Runs in each window and pane before window/pane specific commands. Useful for setting up interpreter versions.
 # pre_window: rbenv shell 2.0.0-p247
 
+# Set environment variables for the whole session (requires tmux 3.2 or newer).
+# environment:
+#   PROJECT: /home/me/dev/ensemble
+
 # Pass command line options to tmux. Useful for specifying a different tmux.conf.
 # tmux_options: -f ~/.tmux.mac.conf
 
@@ -375,6 +379,27 @@ pre_window: rbenv shell 2.0.0-p247
 ```
 
 These command(s) will run before any subsequent commands in all panes and windows.
+
+### Session environment variables
+
+The `environment` mapping sets the initial environment of the session. Windows
+and panes inherit it, including ones opened later. This requires tmux 3.2 or
+newer on both the client and server.
+
+```yaml
+environment:
+  PROJECT: '<%= ENV["HOME"] %>/dev/ensemble'
+```
+
+Values are passed literally. Use ERB as shown above to insert values the shell
+would otherwise expand. Quote values that YAML would change, such as `"3.10"`
+or `"yes"`. `environment` has no effect if the session is already running or
+when you use `--append`.
+
+tmux sets some variables itself in every pane, such as `TERM`, `SHELL` and
+`TMUX`. New panes started by tmuxinator get the `PATH` of the shell that ran it,
+so use `pre_window` to set `PATH`. Attaching replaces or removes the variables
+listed in tmux's `update-environment` option, such as `SSH_AUTH_SOCK`.
 
 ## Custom session attachment
 

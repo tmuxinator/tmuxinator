@@ -456,6 +456,15 @@ module Tmuxinator
         (!yaml["tmux_command"] || server_version >= 2.6)
     end
 
+    def environment?
+      environment = yaml["environment"]
+      environment.is_a?(Hash) && !environment.empty?
+    end
+
+    def environment_supported?
+      tmux_version.to_f >= 3.2 && server_version >= 3.2
+    end
+
     def tmux_startup_pane_command
       "#{tmux} select-pane -t #{startup_pane}"
     end
@@ -654,7 +663,8 @@ module Tmuxinator
       return if append?
 
       window = windows.first.tmux_window_name_option
-      "#{tmux} new-session -d -s #{tmux_new_session_name} #{window}"
+      "#{tmux} new-session -d -s #{tmux_new_session_name}" \
+        "#{tmux_environment_options} #{window}"
     end
 
     # What follows "new-session" in the script. The session may have appeared
@@ -756,7 +766,45 @@ module Tmuxinator
       )
     end
 
+    def environment_not_supported_warning
+      print_warning(
+        "Session environment variables require tmux 3.2 or newer " \
+        "on both the client and server."
+      )
+    end
+
     private
+
+    def tmux_environment_options
+      environment = yaml["environment"]
+      raise "Your project file's 'environment' must be a mapping." \
+        unless environment.nil? || environment.is_a?(Hash)
+
+      return unless environment?
+
+      environment.each_key do |key|
+        name = key.to_s
+        if name.empty? || name.include?("=")
+          raise "Your project file's 'environment' has an invalid name: " \
+                "#{name.inspect}"
+        end
+      end
+
+      environment.each do |key, value|
+        if value.is_a?(Array) || value.is_a?(Hash)
+          raise "Your project file's 'environment' has an invalid value for " \
+                "#{key.to_s.inspect}: expected a scalar."
+        end
+      end
+
+      return unless environment_supported?
+
+      environment.map do |key, value|
+        # tmux consumes one backslash before a trailing semicolon.
+        assignment = "#{key}=#{value}".sub(/;\z/) { "\\;" }
+        " -e #{assignment.shellescape}"
+      end.join
+    end
 
     # --append uses the options of the current session's server, and leaves
     # the project's server alone until the script has checked it

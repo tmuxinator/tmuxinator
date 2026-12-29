@@ -45,6 +45,10 @@ cd <%= root || "." %>
     <% end %>
   <% end %>
 
+  <%- if !append? && environment? && !environment_supported? -%>
+  <%= environment_not_supported_warning %>
+
+  <%- end -%>
   # Create windows.
   <% windows.each do |window| %>
   <%= window.tmux_new_window_command %>
