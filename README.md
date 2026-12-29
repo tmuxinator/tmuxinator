@@ -494,7 +494,7 @@ tmuxinator start [project] -n [name] -p [project-config]
 
 If you use the optional `[name]` argument, it will start a new tmux session with the custom name provided. This is to enable reuse of a project without tmux session name collision.
 
-If there is a `./.tmuxinator.yml` file in the current working directory, tmuxinator will use it when you give no project name, `.`, or the `name` set in that file. Any other name means the project of that name, and a project of your own comes before the local file. To compare such a name with the one in the local file, tmuxinator reads that file, which runs its ERB code. A `key=value` setting in place of the name is passed to the local file by `start` and `debug`. This is primarily intended to be used for sharing tmux configurations in complex development environments.
+If there is a `./.tmuxinator.yml` file in the current working directory, tmuxinator will use it when you give no project name, `.`, or the `name` set in that file. Any other name means the project of that name, and a project of your own comes before the local file. To compare such a name with the one in the local file, tmuxinator reads that file, which runs its ERB code. A `key=value` setting in place of the name is passed to the local file by `start`, `debug` and `stop`. This is primarily intended to be used for sharing tmux configurations in complex development environments.
 
 You can provide tmuxinator with a project config file using the optional `[project-config]` argument (e.g. `--project-config=path/to/my-project.yaml` or `-p path/to/my-project.yaml`). This option will override a `[project]` name (if provided) and a local tmuxinator file (if present).
 
@@ -525,10 +525,17 @@ List all the projects you have configured. Aliased to `l` and `ls`
 tmuxinator list
 ```
 
-Stop a project.
+Stop a project. Aliased to `st`. Pass the same positional arguments and
+`key=value` settings you used with `start`. If you gave the session a custom
+name, specify it with `-n` or `--name`.
+
 ```
-tmuxinator stop [project]
+tmuxinator stop [project] [args] -n [name] -p [project-config]
 ```
+
+For example, to stop a session started with
+`tmuxinator start myproject foo env=dev -n mysession`, run
+`tmuxinator stop myproject foo env=dev -n mysession`.
 
 Stop all active projects.
 ```

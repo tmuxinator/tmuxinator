@@ -332,10 +332,56 @@ describe Tmuxinator::Cli do
       expect(acted_on(:start, "debug", "env=1")).to eq "localp1"
     end
 
+    let(:stop_project) do
+      <<~YAML
+        name: s<%= @settings["env"] %>
+        on_project_stop: echo <%= @settings["env"] %> [<%= @args.join(" ") %>]
+        windows:
+          - one:
+      YAML
+    end
+
     ["stop", "st"].each do |command|
-      it "stops the local project for '#{command} env=1'" do
-        expect(acted_on(:stop, command, "env=1")).to eq "localp"
+      it "passes arguments and settings for '#{command} s'" do
+        File.write("#{configs}/s.yml", stop_project)
+        expect(acted_on(:stop, command, "s", "first", "env=dev", "second")).
+          to eq "sdev"
+        expect(scripts.fetch(0)).to include "echo dev [first second]"
       end
+
+      it "stops the local project for '#{command} env=1'" do
+        expect(acted_on(:stop, command, "env=1")).to eq "localp1"
+      end
+    end
+
+    it "prefers a project named env=1 over a local setting" do
+      File.write("#{configs}/env=1.yml", stop_project)
+      expect(acted_on(:stop, "stop", "env=1")).to eq "s"
+    end
+
+    it "treats env=1 as a project name without a local file" do
+      File.delete(local_file)
+      expect(error("stop", "env=1")).to eq "Project env=1 doesn't exist.\n"
+    end
+
+    [["-n", "OTHER"], ["--name", "OTHER"], ["--name=OTHER"]].each do |argv|
+      it "stops the custom session for #{argv}" do
+        expect(acted_on(:stop, "stop", *argv)).to eq "OTHER"
+      end
+    end
+
+    it "overrides the session name while passing settings to ERB" do
+      File.write("#{configs}/s.yml", stop_project)
+      expect(acted_on(:stop, "stop", "s", "env=dev", "-n", "OTHER")).
+        to eq "OTHER"
+      expect(scripts.fetch(0)).to include "echo dev []"
+    end
+
+    it "passes the first argument and settings to the config given with -p" do
+      File.write("file.yml", stop_project)
+      expect(acted_on(:stop, "stop", "-p", "file.yml", "first", "env=dev")).
+        to eq "sdev"
+      expect(scripts.fetch(0)).to include "echo dev [first]"
     end
 
     it "stops a project with an invalid pane command" do
@@ -532,8 +578,8 @@ describe Tmuxinator::Cli do
     end
 
     it "does not take an option that stop lacks for a setting" do
-      expect(error("stop", "--name=otherp")).
-        to eq "Project --name=otherp doesn't exist.\n"
+      expect(error("stop", "--append=otherp")).
+        to eq "Project --append=otherp doesn't exist.\n"
     end
 
     it "does nothing for an ambiguous shortened command" do
