@@ -886,11 +886,26 @@ describe Tmuxinator::Cli do
       allow(Tmuxinator::Config).to receive_messages(version: 1.9)
     end
 
-    it "stops all projects" do
+    it "stops active projects without prompting with --noconfirm" do
+      allow(Tmuxinator::Project).to receive(:active).
+        and_return([["renamed", "api"], ["web", "web"]])
+      expect(Tmuxinator::Project).to receive(:stop_all).with(%w[renamed web])
       ARGV.replace(["stop-all", "--noconfirm"])
       out, err = capture_io { cli.start }
       expect(err).to eq ""
       expect(out).to eq ""
+    end
+
+    it "reports an empty list without asking for confirmation" do
+      allow(Tmuxinator::Project).to receive(:active).and_return([])
+      expect(Tmuxinator::Project).not_to receive(:stop_all)
+      expect_any_instance_of(described_class).not_to receive(:yes?)
+      ARGV.replace(["stop-all"])
+
+      out, err = capture_io { cli.start }
+
+      expect(out).to eq "No active projects.\n"
+      expect(err).to be_empty
     end
 
     it "lists the running sessions at the confirmation prompt" do
