@@ -4,14 +4,11 @@ require "spec_helper"
 
 describe Tmuxinator::Cli do
   shared_context :local_project_setup do
-    let(:local_project_config) { ".tmuxinator.yml" }
     let(:content_fixture) { "../../fixtures/sample.yml" }
     let(:content_relpath) { File.join(File.dirname(__FILE__), content_fixture) }
     let(:content_path) { File.expand_path(content_relpath) }
     let(:content) { File.read(content_path) }
-    let(:working_dir) { FileUtils.pwd }
-    let(:local_project_relpath) { File.join(working_dir, local_project_config) }
-    let(:local_project_path) { File.expand_path(local_project_relpath) }
+    let(:local_project_path) { File.join(Dir.tmpdir, ".tmuxinator.yml") }
 
     before do
       File.new(local_project_path, "w").tap do |f|
@@ -2268,7 +2265,7 @@ describe Tmuxinator::Cli do
     end
   end
 
-  describe "#create_project" do
+  describe "#create_project", :in_tmpdir do
     before do
       allow(Tmuxinator::Config).to receive_messages(directory: path)
     end
