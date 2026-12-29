@@ -22,14 +22,15 @@ end
 require "tmuxinator"
 require "factory_bot"
 
-# Where whoever runs the specs keeps their projects must not change a result
+# The CLI specs write test.yml in both the project and temporary directories.
+spec_dir = Dir.mktmpdir
+ENV["HOME"] = spec_dir
+ENV["TMPDIR"] = spec_dir
 ENV.delete("TMUXINATOR_CONFIG")
 ENV.delete("XDG_CONFIG_HOME")
 
-# Nor must a tmux server that they are running
 ENV.delete("TMUX")
-NO_TMUX_SERVER = Dir.mktmpdir
-ENV["TMUX_TMPDIR"] = NO_TMUX_SERVER
+ENV["TMUX_TMPDIR"] = spec_dir
 
 FactoryBot.find_definitions
 
@@ -39,7 +40,11 @@ require_relative "matchers/pane_matcher"
 RSpec.configure do |config|
   config.order = "random"
 
-  config.after(:suite) { FileUtils.remove_entry(NO_TMUX_SERVER) }
+  config.after(:suite) { FileUtils.remove_entry(spec_dir) }
+
+  config.around(:example, :in_tmpdir) do |example|
+    Dir.chdir(spec_dir) { example.run }
+  end
 
   # The size of the terminal running the specs must not change a script
   config.before { allow(IO).to receive(:console).and_return(nil) }
