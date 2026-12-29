@@ -477,6 +477,8 @@ module Tmuxinator
       # sessions exist.
       # Please see issues #402 and #414.
       sessions = Util.read_tmux("#{tmux} ls", tmux: tmux, quiet: true).first
+      # Bytes that the locale cannot hold become NUL, which no name contains
+      sessions = sessions.scrub("\0")
 
       # Remove any escape sequences added by `shellescape` in Project#name.
       # Escapes can result in: "ArgumentError: invalid multibyte character"
