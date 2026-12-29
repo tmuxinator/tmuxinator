@@ -78,14 +78,20 @@ describe Tmuxinator::Cli do
 
     it_should_behave_like :base_thor_functionality
 
-    context "with a local project config" do
+    context "with a local project config", :in_tmpdir do
       include_context :local_project_setup
+
+      it "keeps local and global projects in the specs' temporary directory" do
+        expect(File.identical?(".", Dir.tmpdir)).to be true
+        expect(Tmuxinator::Config.directory(create: false)).
+          to eq File.join(Dir.tmpdir, ".config", "tmuxinator")
+      end
 
       it_should_behave_like :base_thor_functionality
     end
   end
 
-  describe "::bootstrap" do
+  describe "::bootstrap", :in_tmpdir do
     subject { cli.bootstrap(args) }
     let(:args) { [] }
 

@@ -3,7 +3,7 @@
 require "spec_helper"
 require "tmpdir"
 
-describe Tmuxinator::Config do
+describe Tmuxinator::Config, :in_tmpdir do
   let(:fixtures_dir) { File.expand_path("../../fixtures", __dir__) }
   let(:xdg_config_dir) { "#{fixtures_dir}/xdg-tmuxinator" }
   let(:home_config_dir) { "#{fixtures_dir}/dot-tmuxinator" }
