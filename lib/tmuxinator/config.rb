@@ -163,7 +163,7 @@ module Tmuxinator
 
       # List of all active tmux sessions
       def active_sessions
-        Util.read_tmux('tmux list-sessions -F "#S"').first.split("\n")
+        session_lines(Util.read_tmux('tmux list-sessions -F "#S"').first)
       end
 
       # The process ID of the server that +tmux+, a command with its options,
@@ -171,7 +171,7 @@ module Tmuxinator
       # or session, and empty if tmux is too old to tell.
       def server_sessions(tmux)
         query = "#{tmux} list-sessions -F '\#{pid} #S'"
-        sessions = Util.query_tmux(query).first.split("\n").
+        sessions = session_lines(Util.query_tmux(query).first).
                    map { |line| line.partition(" ") }
         [sessions.first&.first, sessions.map(&:last)]
       end
@@ -282,6 +282,16 @@ module Tmuxinator
       alias :project_in_local :local_project
 
       private
+
+      # The lines of a session list. In the C locale, tmux before 2.6 lists
+      # UTF-8 names that Ruby reads as invalid US-ASCII. Bytes that are not
+      # UTF-8 either become NUL, which no name contains.
+      def session_lines(list)
+        unless list.valid_encoding?
+          list = list.dup.force_encoding(Encoding::UTF_8).scrub("\0")
+        end
+        list.split("\n")
+      end
 
       # What +command+ says its version is, such as "3.4" or "master"
       def reported_version(command)
