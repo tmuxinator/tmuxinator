@@ -7,7 +7,31 @@ require "pty"
 require "timeout"
 require "tmpdir"
 
+module CompletionSpecHelpers
+  def with_interactive_shell(env, *command, **options)
+    PTY.spawn(env, *command, **options) do |output, input, pid|
+      yield output, input
+    ensure
+      # Interactive zsh ignores TERM. Wait before PTY.spawn detaches the child.
+      stop_interactive_shell(pid)
+    end
+  end
+
+  def stop_interactive_shell(pid)
+    begin
+      Process.kill("KILL", pid)
+    rescue Errno::ESRCH
+      # The shell has already exited.
+    end
+    Process.wait(pid)
+  rescue Errno::ECHILD
+    # The shell has already been reaped.
+  end
+end
+
 describe "Bash completion" do
+  include CompletionSpecHelpers
+
   let(:script) do
     File.expand_path("../../../completion/tmuxinator.bash", __dir__)
   end
@@ -88,7 +112,7 @@ describe "Bash completion" do
         "SCRIPT" => script
       }
       bash = ["bash", "--noprofile", "--norc", "-i"]
-      PTY.spawn(env, *bash, chdir: dir) do |output, input|
+      with_interactive_shell(env, *bash, chdir: dir) do |output, input|
         read_bash_prompt(output)
         input.puts('tmuxinator() { echo "COMPLETED$(printf "<%s>" "$@")"; }')
         read_bash_prompt(output)
@@ -240,6 +264,8 @@ describe "Bash completion" do
 end
 
 describe "Zsh completion" do
+  include CompletionSpecHelpers
+
   let(:script) do
     File.expand_path("../../../completion/tmuxinator.zsh", __dir__)
   end
@@ -286,7 +312,7 @@ describe "Zsh completion" do
 
       env = { "DIR" => dir, "TERM" => "dumb" }
       completed = nil
-      PTY.spawn(env, "zsh", "-f", "-i") do |output, input|
+      with_interactive_shell(env, "zsh", "-f", "-i") do |output, input|
         input.puts('. "$DIR/rc"')
         read_zsh_until(output, /READY> /)
         input.write("#{line}\t\cX")
