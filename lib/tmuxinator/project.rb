@@ -178,7 +178,8 @@ module Tmuxinator
       end
 
       def current?(project)
-        project.stored_session_name == current_session_name
+        # Compare bytes, as the locale may not be able to hold the name
+        project.stored_session_name.b == current_session_name.b
       end
 
       # The running session that a file named like one belongs to
