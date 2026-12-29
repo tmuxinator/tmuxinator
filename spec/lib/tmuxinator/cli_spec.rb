@@ -880,6 +880,32 @@ describe Tmuxinator::Cli do
     end
   end
 
+  context "help flags for commands without arguments" do
+    commands = %w[stop-all implode doctor version]
+    cases = commands.product(%w[--help -h])
+    cases.concat([%w[stop-all --noconfirm --help], %w[stop-all -y -h]])
+    cases.each do |command, *flags|
+      it "shows #{command} help for #{flags.join(' ')} without running it" do
+        expect($stdin).not_to receive(:gets)
+        expect(Tmuxinator::Project).not_to receive(:active)
+        expect(Tmuxinator::Project).not_to receive(:stop_all)
+        expect(FileUtils).not_to receive(:remove_dir)
+        expect(Tmuxinator::Doctor).not_to receive(:installed?)
+        expect(Tmuxinator::Doctor).not_to receive(:editor?)
+        expect(Tmuxinator::Doctor).not_to receive(:shell?)
+
+        expected, help_err = capture_io { cli.bootstrap(["help", command]) }
+        expect(help_err).to be_empty
+        out, err = capture_io do
+          expect { cli.bootstrap([command, *flags]) }.not_to raise_error
+        end
+
+        expect(err).to be_empty
+        expect(out).to eq expected
+      end
+    end
+  end
+
   describe "#stop_all" do
     before do
       allow(Tmuxinator::Config).to receive_messages(validate: project)

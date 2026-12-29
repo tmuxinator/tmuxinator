@@ -501,7 +501,15 @@ module Tmuxinator
                               default: false,
                               aliases: "-y",
                               desc: "Skip confirmation"
+    method_option :help, type: :boolean,
+                         aliases: ["-h"],
+                         desc: "Display usage information"
     def stop_all
+      if options[:help]
+        help("stop-all")
+        return
+      end
+
       # This runs nothing that a project file defines, so that a project that
       # is not running is not run before the confirmation prompt
       projects = Project.active
@@ -624,8 +632,16 @@ module Tmuxinator
 
     desc "implode", COMMANDS[:implode]
     map "i" => :implode
+    method_option :help, type: :boolean,
+                         aliases: ["-h"],
+                         desc: "Display usage information"
 
     def implode
+      if options[:help]
+        help("implode")
+        return
+      end
+
       if yes?("Are you sure you want to delete all tmuxinator configs?", :red)
         Tmuxinator::Config.directories.each do |directory|
           FileUtils.remove_dir(directory)
@@ -667,14 +683,30 @@ module Tmuxinator
 
     desc "version", COMMANDS[:version]
     map %w[-v --version] => :version
+    method_option :help, type: :boolean,
+                         aliases: ["-h"],
+                         desc: "Display usage information"
 
     def version
+      if options[:help]
+        help("version")
+        return
+      end
+
       say "tmuxinator #{Tmuxinator::VERSION}"
     end
 
     desc "doctor", COMMANDS[:doctor]
+    method_option :help, type: :boolean,
+                         aliases: ["-h"],
+                         desc: "Display usage information"
 
     def doctor
+      if options[:help]
+        help("doctor")
+        return
+      end
+
       say "Checking if tmux is installed ==> "
       yes_no Tmuxinator::Doctor.installed?
 
