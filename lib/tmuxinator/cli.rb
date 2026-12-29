@@ -72,7 +72,8 @@ module Tmuxinator
     desc "completions [arg1 arg2]", COMMANDS[:completions]
 
     def completions(arg)
-      if %w(start stop edit open copy delete).include?(arg)
+      command = self.class.map.fetch(arg, arg).to_s
+      if %w(start stop edit open copy delete debug).include?(command)
         configs = Tmuxinator::Config.configs
         say configs.join("\n")
       end

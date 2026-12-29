@@ -18,7 +18,7 @@ _tmuxinator() {
                     ( ( $previous == = || $previous == '="' || $previous == "='" ) &&
                       ${COMP_WORDS[COMP_CWORD-2]-} == --project-config ) ]]; then
                 # Let Readline preserve tilde expansion and continue through directories.
-                if type -t compopt >/dev/null; then
+                if type compopt >/dev/null 2>&1; then
                     compopt -o default 2>/dev/null || :
                 fi
                 return 0
@@ -33,11 +33,8 @@ _tmuxinator() {
         _tmuxinator_reply "$commands"
         _tmuxinator_reply "$projects"
     elif [ "$COMP_CWORD" -eq 2 ]; then
-        local words
-        words=("${COMP_WORDS[@]}")
-        unset "words[0]" "words[$COMP_CWORD]"
         local completions
-        completions=$(tmuxinator completions "${words[@]}")
+        completions=$(tmuxinator completions "${COMP_WORDS[1]}")
         _tmuxinator_reply "$completions"
     fi
 }
@@ -76,7 +73,7 @@ _tmuxinator_reply() {
         else
             quoted=""
             for (( i = 0; i < ${#name}; i++ )); do
-                char=${name:i:1}
+                char=${name:$i:1}
                 if [[ $special == *"$char"* || $i$char == 0[~#] ]]; then
                     quoted+=\\
                 fi
@@ -87,7 +84,7 @@ _tmuxinator_reply() {
     done <<< "$1"
 }
 
-if type -t compopt >/dev/null; then
+if type compopt >/dev/null 2>&1; then
     complete -F _tmuxinator tmuxinator
 else
     # Bash 3 can only enable the Readline fallback for the whole command.
