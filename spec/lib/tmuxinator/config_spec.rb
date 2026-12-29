@@ -135,6 +135,16 @@ describe Tmuxinator::Config do
   end
 
   describe "#xdg" do
+    ["", "relative/config"].each do |value|
+      it "ignores $XDG_CONFIG_HOME set to #{value.inspect}" do
+        allow(ENV).to receive(:fetch).with("XDG_CONFIG_HOME", "~/.config").
+          and_return value
+
+        expect(described_class.xdg).
+          to eq File.expand_path("~/.config/tmuxinator")
+      end
+    end
+
     it "is $XDG_CONFIG_HOME/tmuxinator" do
       expect(described_class.xdg).to eq File.expand_path("~/.config/tmuxinator")
     end
