@@ -242,9 +242,9 @@ describe "the tmux version of a project with a tmux_command" do
     [
       ["3.4", "3.8a", "=a\\$b"],
       ["3.3a", "3.8a", "=a\\$b"],
-      ["3.1c", "3.4", "a$b"],
+      ["3.1c", "3.4", "=a$b"],
       ["3.4", "3.5a", "=a\\$b"],
-      ["3.8a", "3.4", "a$b"],
+      ["3.8a", "3.4", "=a$b"],
     ].each do |server, client, target|
       it "targets a session as a #{server} server stores it, from #{client}" do
         fake_tmux("tmux", "tmux #{server}")
@@ -316,7 +316,7 @@ describe "the tmux version of a project with a tmux_command" do
 
         # An abort would end the whole run of specs, so catch it here
         expect { target = asking.tmux_session_target }.not_to raise_error
-        expect(target).to eq("a$b".shellescape)
+        expect(target).to eq("=a$b".shellescape)
       end
     end
 
@@ -398,14 +398,15 @@ describe "the tmux version of a project with a tmux_command" do
         to eq(["other -2 -L s display-message -p \#{version}"])
     end
 
-    it "asks no server where nothing depends on it" do
+    it "asks the server how to target the session" do
       fake_tmux("tmux", "tmux 3.4")
       fake_tmux("other", "tmux 3.8a", server: "3.4")
 
       project("tmux_command" => "other", "enable_pane_titles" => false,
               "windows" => [{ "w" => "ls" }]).render
 
-      expect(server_queries).to be_empty
+      expect(server_queries).
+        to eq(["other display-message -p \#{version}"])
     end
 
     it "asks the current session's server when appending" do
@@ -428,6 +429,7 @@ describe "the tmux version of a project with a tmux_command" do
 
   describe "pane titles" do
     def expect_no_titles(script)
+      expect(script).not_to include("select-pane -t \\=sample:0.0 -T")
       expect(script).not_to include("select-pane -t sample:0.0 -T")
       expect(script).not_to include("pane-border-status")
       expect(script).to match(unsupported)
@@ -473,7 +475,7 @@ describe "the tmux version of a project with a tmux_command" do
       expect(script).not_to match(unsupported)
     end
 
-    it "asks no server where there are none to set" do
+    it "asks the server for session targets where there are no titles to set" do
       fake_tmux("tmux", "tmux 3.8a")
       fake_tmux("other", "tmux 3.8a", server: "3.8a")
 
@@ -483,25 +485,28 @@ describe "the tmux version of a project with a tmux_command" do
         "windows" => [{ "w" => { "panes" => ["ls", "ls"] } }]
       ).render
 
-      expect(server_queries).to be_empty
+      expect(server_queries).
+        to eq(["other display-message -p \#{version}"])
     end
 
-    it "asks no server for a client too old for them" do
+    it "asks the server for targets when the client is too old for titles" do
       fake_tmux("tmux", "tmux 3.8a")
       fake_tmux("other", "tmux 2.5", server: "3.8a")
 
       project("tmux_command" => "other").render
 
-      expect(server_queries).to be_empty
+      expect(server_queries).
+        to eq(["other display-message -p \#{version}"])
     end
 
-    it "asks no server without a tmux_command" do
+    it "asks the default server for session targets without a tmux_command" do
       fake_tmux("tmux", "tmux 3.8a", server: "2.5")
 
       script = project.render
 
       expect(script).to include("-T editor")
-      expect(server_queries).to be_empty
+      expect(server_queries).
+        to eq(["tmux display-message -p \#{version}"])
     end
   end
 

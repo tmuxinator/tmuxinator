@@ -258,9 +258,11 @@ module Tmuxinator
       end
 
       # tmux reads an argument ending in ";" as the end of a command unless the
-      # ";" is preceded by a backslash.
+      # ";" is preceded by a backslash. tmux 2.1 and later take "=name" as that
+      # session alone.
       def tmux_target(session)
-        session.sub(/;\z/) { "\\;" }
+        target = session.sub(/;\z/) { "\\;" }
+        Tmuxinator::Config.version.to_f >= 2.1 ? "=#{target}" : target
       end
 
       def captured_default_path(tmux_options)

@@ -260,7 +260,10 @@ describe Tmuxinator::Cli do
         start: /new-session -d -s (\S+)/,
         stop: /kill-session -t (\S+)/,
       }.fetch(action)
-      script[pattern, 1]
+      target = script[pattern, 1]
+      return target unless action == :stop && target
+
+      target.shellsplit.join.delete_prefix("=").delete_suffix(":")
     end
 
     def acted_on(action, *argv)
@@ -1636,6 +1639,24 @@ describe Tmuxinator::Cli do
               expect(Tmuxinator::Util).to receive(:read_tmux) do |*args|
                 expect(args.first(3)).to eq ["tmux", "-u", command]
                 expect(args[args.index("-t") + 1]).to eq "a b $(c)\\;"
+                ["", success_status]
+              end.ordered
+            end
+            capture_io { cli.start }
+          end
+        end
+
+        context "tmux 2.1 and later" do
+          before do
+            allow(Tmuxinator::Config).to receive(:version).and_return(3.5)
+            ARGV.replace ["new", name, "existing-session"]
+          end
+
+          it "asks tmux for that session alone" do
+            %w(list-windows list-panes show-options).each do |command|
+              expect(Tmuxinator::Util).to receive(:read_tmux) do |*args|
+                expect(args.first(3)).to eq ["tmux", "-u", command]
+                expect(args[args.index("-t") + 1]).to eq "=existing-session"
                 ["", success_status]
               end.ordered
             end

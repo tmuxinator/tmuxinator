@@ -24,35 +24,35 @@ cd /workspace/pane-titles
 
 
   # Create windows.
-  tmux -L interface new-window -c /workspace/pane-titles -k -t pane-titles:0 -n editor
+  tmux -L interface new-window -c /workspace/pane-titles -k -t \=pane-titles:0 -n editor
 
 
   # Window "editor"
 
-  tmux -L interface set-window-option -t pane-titles:0 pane-border-status bottom
-  tmux -L interface set-window-option -t pane-titles:0 pane-border-format "[ #T ]"
+  tmux -L interface set-window-option -t \=pane-titles:0 pane-border-status bottom
+  tmux -L interface set-window-option -t \=pane-titles:0 pane-border-format "[ #T ]"
 
-  tmux -L interface select-pane -t pane-titles:0.0 -T editor
-  tmux -L interface send-keys -t pane-titles:0.0 bundle\ exec\ vim C-m
+  tmux -L interface select-pane -t \=pane-titles:0.0 -T editor
+  tmux -L interface send-keys -t \=pane-titles:0.0 bundle\ exec\ vim C-m
 
-  tmux -L interface splitw -c /workspace/pane-titles -t pane-titles:0
-  tmux -L interface select-layout -t pane-titles:0 tiled
-  tmux -L interface select-pane -t pane-titles:0.1 -T logs
-  tmux -L interface send-keys -t pane-titles:0.1 tail\ -f\ log/test.log C-m
+  tmux -L interface splitw -c /workspace/pane-titles -t \=pane-titles:0
+  tmux -L interface select-layout -t \=pane-titles:0 tiled
+  tmux -L interface select-pane -t \=pane-titles:0.1 -T logs
+  tmux -L interface send-keys -t \=pane-titles:0.1 tail\ -f\ log/test.log C-m
 
-  tmux -L interface select-layout -t pane-titles:0 tiled
+  tmux -L interface select-layout -t \=pane-titles:0 tiled
 
-  tmux -L interface select-layout -t pane-titles:0 
-  tmux -L interface select-pane -t pane-titles:0.0
+  tmux -L interface select-layout -t \=pane-titles:0 
+  tmux -L interface select-pane -t \=pane-titles:0.0
 
 
-  tmux -L interface select-window -t pane-titles:0
-  tmux -L interface select-pane -t pane-titles:0.0
+  tmux -L interface select-window -t \=pane-titles:0
+  tmux -L interface select-pane -t \=pane-titles:0.0
 
   if [ -z "$TMUX" ]; then
-    tmux -L interface -u attach-session -t pane-titles
+    tmux -L interface -u attach-session -t \=pane-titles:
   else
-    tmux_socket=$({ tmux_status=0; tmux -L interface display-message -p '#{socket_path}' 2>/dev/null || tmux_status=$?; echo; echo "end:$tmux_status"; } | while IFS= read -r line; do case $line in (end:*) exit "${line#end:}" ;; esac; printf '%s\n' "$line"; done); if [ -n "$tmux_socket" ] && [ "$tmux_socket" != "${TMUX%,*,*}" ]; then printf '%s\n' The\ session\ was\ started\ on\ another\ tmux\ server.\ Attach\ to\ it\ with:\ TMUX\=\ tmux\ -L\ interface\ attach-session\ -t\ pane-titles >&2; else tmux -L interface -u switch-client -t pane-titles; fi
+    tmux_socket=$({ tmux_status=0; tmux -L interface display-message -p '#{socket_path}' 2>/dev/null || tmux_status=$?; echo; echo "end:$tmux_status"; } | while IFS= read -r line; do case $line in (end:*) exit "${line#end:}" ;; esac; printf '%s\n' "$line"; done); if [ -n "$tmux_socket" ] && [ "$tmux_socket" != "${TMUX%,*,*}" ]; then printf '%s\n' The\ session\ was\ started\ on\ another\ tmux\ server.\ Attach\ to\ it\ with:\ TMUX\=\ tmux\ -L\ interface\ attach-session\ -t\ \\\=pane-titles: >&2; else tmux -L interface -u switch-client -t \=pane-titles:; fi
   fi
 
 
