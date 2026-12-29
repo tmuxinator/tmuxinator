@@ -574,6 +574,11 @@ Stop all active projects.
 tmuxinator stop-all
 ```
 
+It does not run ERB to find out which projects are active, and can warn that it
+skipped projects because of that. To stop one of them, use
+`tmuxinator stop [project]` with the arguments and `--name` that you started it
+with.
+
 Remove a project. Aliased to `rm`
 ```
 tmuxinator delete [project]
