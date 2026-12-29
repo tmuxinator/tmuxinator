@@ -245,7 +245,7 @@ describe "Bash completion" do
     end
   end
 
-  # An unquoted words[0] is a file name pattern
+  # An unquoted array element would be a file name pattern
   ["failglob", "nullglob"].each do |option|
     it "completes an argument with #{option} set" do
       setup = "shopt -s #{option}"
@@ -269,6 +269,13 @@ describe "Zsh completion" do
   let(:script) do
     File.expand_path("../../../completion/tmuxinator.zsh", __dir__)
   end
+  let(:completion_setup) do
+    <<~'ZSH'
+      fpath=("$DIR" $fpath)
+      autoload -Uz compinit
+      compinit -D -u
+    ZSH
+  end
 
   before do
     skip "zsh is not installed" unless system("zsh", "-fc", "true")
@@ -290,7 +297,7 @@ describe "Zsh completion" do
   def complete(line)
     Dir.mktmpdir do |dir|
       FileUtils.cp(script, File.join(dir, "_tmuxinator"))
-      File.write(File.join(dir, "rc"), <<~'ZSH')
+      rc = <<~'ZSH'
         PS1='READY> '
         unset zle_bracketed_paste
         tmuxinator() {
@@ -298,17 +305,16 @@ describe "Zsh completion" do
             commands)
               print -rl -- 'new:Create it' 'start:Start it' 'stop:Stop it' ;;
             completions)
-              print -rl -- alpha web:prod 'back\slash' ;;
+              # Like the real command, accept exactly one argument
+              (( $# == 2 )) && print -rl -- alpha web:prod 'back\slash' ;;
           esac
         }
-        fpath=("$DIR" $fpath)
-        autoload -Uz compinit
-        compinit -D -u
         show() { print -r -- "<<$BUFFER>>"; BUFFER=; }
         zle -N show
         bindkey '^X' show
         bindkey '^I' complete-word
       ZSH
+      File.write(File.join(dir, "rc"), rc + completion_setup)
 
       env = { "DIR" => dir, "TERM" => "dumb" }
       completed = nil
@@ -337,5 +343,23 @@ describe "Zsh completion" do
   it "completes project names after the aliases of stop and delete" do
     expect(complete("tmuxinator st al")).to eq("tmuxinator st alpha ")
     expect(complete("tmuxinator d al")).to eq("tmuxinator d alpha ")
+  end
+
+  context "with the Bash script loaded via bashcompinit" do
+    let(:script) do
+      File.expand_path("../../../completion/tmuxinator.bash", __dir__)
+    end
+    let(:completion_setup) do
+      <<~'ZSH'
+        autoload -Uz compinit bashcompinit
+        compinit -D -u
+        bashcompinit
+        source "$DIR/_tmuxinator"
+      ZSH
+    end
+
+    it "completes a project name after debug" do
+      expect(complete("tmuxinator debug al")).to eq("tmuxinator debug alpha ")
+    end
   end
 end

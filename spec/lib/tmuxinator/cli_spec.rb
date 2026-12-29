@@ -628,14 +628,22 @@ describe Tmuxinator::Cli do
 
   describe "#completions" do
     before do
-      ARGV.replace(["completions", "start"])
       allow(Tmuxinator::Config).to receive_messages(configs: ["test.yml",
                                                               "foo.yml"])
     end
 
-    it "gets completions" do
-      out, _err = capture_io { cli.start }
-      expect(out).to include("test.yml\nfoo.yml")
+    %w(start debug s st e o c cp d rm).each do |command|
+      it "gets completions for #{command}" do
+        out, _err = capture_io { cli.start(["completions", command]) }
+        expect(out).to eq("test.yml\nfoo.yml\n")
+      end
+    end
+
+    %w(list ls new unknown).each do |command|
+      it "prints nothing for #{command}" do
+        out, _err = capture_io { cli.start(["completions", command]) }
+        expect(out).to be_empty
+      end
     end
   end
 
