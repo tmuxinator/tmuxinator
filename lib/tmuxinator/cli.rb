@@ -404,7 +404,8 @@ module Tmuxinator
       def custom_session_name
         name = options[:name]
         # Not nil, which "--no-name" gives: that asks for the project's own name
-        if name == ""
+        # With --append the name is not used
+        if name == "" && !options[:append]
           raise Thor::MalformattedArgumentError,
                 "No value provided for option '--name'"
         end

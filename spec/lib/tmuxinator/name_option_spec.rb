@@ -46,6 +46,21 @@ describe Tmuxinator::Cli, "session name option" do
     end
   end
 
+  [["-n"], ["-n", ""]].each do |options|
+    it "ignores #{options.inspect} with --append" do
+      allow_any_instance_of(Tmuxinator::Project).
+        to receive_messages(tmux_has_session?: true, extract_tmux_config: {},
+                            current_session_name: "here")
+      out, err = capture_io do
+        expect { described_class.bootstrap(%w[debug web --append] + options) }.
+          not_to raise_error
+      end
+
+      expect(out).to include("new-window")
+      expect(err).to be_empty
+    end
+  end
+
   it "uses the project's own name after --no-name" do
     allow_any_instance_of(Tmuxinator::Project).
       to receive_messages(tmux_has_session?: false, extract_tmux_config: {})
