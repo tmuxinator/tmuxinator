@@ -175,8 +175,8 @@ module Tmuxinator
       # or session, and empty if tmux is too old to tell.
       def server_sessions(tmux)
         query = "#{tmux} list-sessions -F '\#{pid} #S'"
-        sessions = session_lines(Util.query_tmux(query).first).
-                   map { |line| line.partition(" ") }
+        output, = Util.read_tmux(query, tmux: tmux, quiet: true)
+        sessions = session_lines(output).map { |line| line.partition(" ") }
         [sessions.first&.first, sessions.map(&:last)]
       end
 
