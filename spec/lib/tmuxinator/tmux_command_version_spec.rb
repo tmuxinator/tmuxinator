@@ -611,12 +611,26 @@ describe "the tmux version of a project with a tmux_command" do
       end
     end
 
-    it "is shown for tmux ahead of the error of a project that fails" do
+    it "is shown for tmux when the project fails" do
       fake_tmux("tmux", "tmux 1.0")
 
-      stdout, = tmuxinator("start", "missing")
+      stdout, stderr, status = tmuxinator("start", "missing")
 
-      expect(stdout).to match(/WARNING.*Project missing doesn't exist/m)
+      expect(stdout).to include("WARNING")
+      expect(stderr).to eq "Project missing doesn't exist.\n"
+      expect(status.exitstatus).to eq 1
+    end
+
+    it "is shown ahead of the error when the streams are merged" do
+      fake_tmux("tmux", "tmux 1.0")
+      env = { "PATH" => "#{dir}:#{@path}", "TMUX" => nil }
+      bin = File.expand_path("../../../bin/tmuxinator", __dir__)
+
+      output, = Open3.capture2e(
+        env, RbConfig.ruby, bin, "start", "missing", chdir: dir, stdin_data: ""
+      )
+
+      expect(output).to match(/WARNING.*Project missing doesn't exist/m)
     end
   end
 end

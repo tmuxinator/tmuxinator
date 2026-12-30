@@ -248,10 +248,12 @@ describe Tmuxinator::Cli do
     # The error that the command exits with, having run nothing
     def error(*argv)
       expect(Kernel).not_to receive(:exec)
-      out, = capture_io do
-        expect { cli.bootstrap(argv) }.to raise_error(SystemExit)
+      out, err = capture_io do
+        expect { cli.bootstrap(argv) }.
+          to raise_error(SystemExit) { |e| expect(e.status).to eq 1 }
       end
-      out
+      expect(out).to be_empty
+      err
     end
 
     # The session that the generated script creates or kills
@@ -775,7 +777,7 @@ describe Tmuxinator::Cli do
 
         expect(Kernel).not_to receive(:exec)
         expect { cli.start }.to raise_error(SystemExit).
-          and output(message).to_stdout
+          and output(message).to_stderr
       end
     end
 
@@ -1328,13 +1330,14 @@ describe Tmuxinator::Cli do
         each do |argv|
           it "fails '#{argv.first}' when $EDITOR is #{value.inspect}" do
             ENV["EDITOR"] = value
-            out, = capture_io do
+            out, err = capture_io do
               expect { cli.bootstrap(argv.dup) }.
                 to raise_error(SystemExit) { |e| expect(e.status).to eq 1 }
             end
 
-            expect(out).to start_with "$EDITOR is not set."
-            expect(out).to include("#{argv.last}.yml")
+            expect(out).to be_empty
+            expect(err).to start_with "$EDITOR is not set."
+            expect(err).to include("#{argv.last}.yml")
             expect(File).not_to exist(ran)
           end
         end
@@ -1802,10 +1805,11 @@ describe Tmuxinator::Cli do
 
           def expect_refusal
             expect(File).not_to receive(:open)
-            out, _err = capture_io do
+            out, err = capture_io do
               expect { cli.start }.to raise_error SystemExit
             end
-            expect(out).to include("Cannot create a project")
+            expect(out).to be_empty
+            expect(err).to include("Cannot create a project")
           end
 
           {

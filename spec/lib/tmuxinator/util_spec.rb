@@ -128,4 +128,15 @@ describe Tmuxinator::Util do
       end
     end
   end
+
+  describe ".exit!" do
+    let(:util) { Object.new.extend(described_class) }
+
+    it "keeps the failure status when stderr is closed" do
+      allow(Kernel).to receive(:abort).and_raise(Errno::EPIPE)
+
+      expect { util.exit!("boom") }.
+        to raise_error(SystemExit) { |e| expect(e.status).to eq 1 }
+    end
+  end
 end

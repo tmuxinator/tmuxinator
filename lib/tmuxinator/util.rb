@@ -109,7 +109,9 @@ module Tmuxinator
     private_class_method :run_to_files
 
     def exit!(msg)
-      puts msg
+      Kernel.abort(msg)
+    rescue Errno::EPIPE
+      # Thor would report this as a success
       Kernel.exit(1)
     end
 
