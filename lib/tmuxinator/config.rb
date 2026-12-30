@@ -361,6 +361,8 @@ module Tmuxinator
       def project_in(folders, name, exact:)
         fallback = nil
         folders.each do |directory|
+          next if String(directory).empty?
+
           project_files(directory).each do |path|
             return path if relative_name(path, directory) == name
             next if exact || fallback

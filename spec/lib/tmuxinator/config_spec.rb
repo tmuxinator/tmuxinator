@@ -448,6 +448,8 @@ describe Tmuxinator::Config, :in_tmpdir do
 
     it "is false when the project path is a directory" do
       allow(File).to receive(:directory?).and_return(true)
+      allow(described_class).to receive(:project_files).and_call_original
+      expect(described_class).not_to receive(:project_files).with("")
 
       expect(described_class.exist?(name: "test")).to be_falsey
     end
