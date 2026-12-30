@@ -162,6 +162,7 @@ describe "the tmux version of a project with a tmux_command" do
   {
     "tmux 3.1c" => 3.1,
     "tmux next-3.9" => 3.9,
+    "tmux 3.9-rc" => 3.9,
     "tmux openbsd-7.8" => 7.8,
     "tmux v3.5\r" => 3.5,
     "tmux master" => Float::INFINITY,

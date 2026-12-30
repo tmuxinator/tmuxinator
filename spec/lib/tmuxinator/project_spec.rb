@@ -413,15 +413,27 @@ describe Tmuxinator::Project do
       expect(project.stored_session_name).to eq("$a\\\\b\\;")
     end
 
-    ["\\a", "a\\b", "trail\\"].each do |name|
-      it "matches and targets #{name} as tmux stores it" do
-        project = project_named(name)
-        stored = name.gsub("\\") { "\\\\" }
-        allow(Tmuxinator::Util).to receive(:read_tmux).
-          and_return(["#{stored}: 1 windows\n"])
+    {
+      3.8 => ["\\\\a", "a\\\\b", "trail\\\\"],
+      3.9 => ["\\a", "a\\b", "trail\\"],
+      # OpenBSD's tmux gives the version of OpenBSD
+      8.0 => ["\\\\a", "a\\\\b", "trail\\\\"],
+      Tmuxinator::Config::TMUX_MASTER_VERSION => ["\\a", "a\\b", "trail\\"],
+    }.each do |tmux, stored_names|
+      context "on tmux #{tmux}" do
+        let(:version) { tmux }
 
-        expect(project.tmux_has_session?(project.name)).to be true
-        expect(project.tmux_session_argument).to eq("=#{stored}:".shellescape)
+        ["\\a", "a\\b", "trail\\"].zip(stored_names).each do |name, stored|
+          it "matches and targets #{name} as tmux stores it" do
+            project = project_named(name)
+            allow(Tmuxinator::Util).to receive(:read_tmux).
+              and_return(["#{stored}: 1 windows\n"])
+
+            expect(project.tmux_has_session?(project.name)).to be true
+            expect(project.tmux_session_argument).
+              to eq("=#{stored}:".shellescape)
+          end
+        end
       end
     end
 
@@ -452,6 +464,7 @@ describe Tmuxinator::Project do
       3.3 => ["a\\$b", "a\\${x}", "a\\$_", "a\\\\b\\$c"],
       3.4 => ["a\\\\$b", "a\\\\${x}", "a\\\\$_", "a\\\\b\\\\$c"],
       3.5 => ["a$b", "a${x}", "a$_", "a\\\\b$c"],
+      3.9 => ["a$b", "a${x}", "a$_", "a\\b$c"],
     }.each do |tmux, stored_names|
       context "a \"$\" in the name on tmux #{tmux}" do
         let(:version) { tmux }
