@@ -620,7 +620,7 @@ describe Tmuxinator::Cli do
 
     ["d", "rm", "delete"].each do |command|
       it "keeps the local file for '#{command} nosuch'" do
-        expect(run(command, "nosuch").first).to eq "nosuch does not exist!\n"
+        expect(error(command, "nosuch")).to eq "nosuch does not exist!\n"
         expect(File).to exist(local_file)
       end
     end
@@ -2111,6 +2111,14 @@ describe Tmuxinator::Cli do
   end
 
   describe "#delete" do
+    def delete_failure_output
+      capture_io do
+        expect { cli.start }.to raise_error(SystemExit) do |error|
+          expect(error.status).to eq(1)
+        end
+      end
+    end
+
     context "with --help flag" do
       it "shows help instead of deleting project" do
         ARGV.replace(["delete", "--help"])
@@ -2170,8 +2178,14 @@ describe Tmuxinator::Cli do
           allow(Tmuxinator::Config).to receive(:exist?) { false }
         end
 
-        it "outputs an error message" do
-          expect(capture_io { cli.start }[0]).to match(/foo does not exist!/)
+        it "reports the missing project on stderr and exits with status 1" do
+          verbose = $VERBOSE
+          $VERBOSE = nil # as with RUBYOPT=-W0
+          out, err = delete_failure_output
+          expect(out).to be_empty
+          expect(err).to eq("foo does not exist!\n")
+        ensure
+          $VERBOSE = verbose
         end
       end
     end
@@ -2205,11 +2219,41 @@ describe Tmuxinator::Cli do
 
         it "deletes one project" do
           expect(FileUtils).to receive(:rm)
-          capture_io { cli.start }
+          _, err = delete_failure_output
+          expect(err).to eq("bar does not exist!\n")
+        end
+      end
+
+      context "with missing projects before and between existing projects" do
+        before do
+          ARGV.replace(%w[delete missing-first foo missing-between bar])
+          allow(Tmuxinator::Config).to receive(:exist?) do |name:|
+            %w[foo bar].include?(name)
+          end
+          allow(Tmuxinator::Config).to receive(:project) do |name|
+            "#{name}.yml"
+          end
         end
 
-        it "outputs an error message" do
-          expect(capture_io { cli.start }[0]).to match(/bar does not exist!/)
+        it "deletes both existing projects and exits with status 1" do
+          expect(FileUtils).to receive(:rm).with("foo.yml").ordered
+          expect(FileUtils).to receive(:rm).with("bar.yml").ordered
+
+          _, err = delete_failure_output
+          expect(err).to eq("missing-first does not exist!\n" \
+                            "missing-between does not exist!\n")
+        end
+
+        it "does the same when no one reads standard error" do
+          allow(cli).to receive(:new).and_wrap_original do |original, *args|
+            original.call(*args).tap do |instance|
+              allow(instance).to receive(:say_error).and_raise(Errno::EPIPE)
+            end
+          end
+          expect(FileUtils).to receive(:rm).with("foo.yml")
+          expect(FileUtils).to receive(:rm).with("bar.yml")
+
+          delete_failure_output
         end
       end
 
@@ -2219,8 +2263,9 @@ describe Tmuxinator::Cli do
         end
 
         it "outputs multiple error messages" do
-          expect(capture_io { cli.start }[0]).
-            to match(/foo does not exist!\nbar does not exist!/)
+          out, err = delete_failure_output
+          expect(out).to be_empty
+          expect(err).to eq("foo does not exist!\nbar does not exist!\n")
         end
       end
     end
