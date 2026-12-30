@@ -55,11 +55,11 @@ describe "active projects in the C locale" do
     end
   end
 
-  it "lists only the running project on the default server" do
+  it "lists the running projects on the default server" do
     stdout, stderr, status = run_cli("list", "--active", "-n")
 
     expect(status.exitstatus).to eq(0), stderr
-    expect(stdout).to eq("tmuxinator projects:\nshop\n")
+    expect(stdout).to eq("tmuxinator projects:\ncafe\nmy-zoo\nshop\n")
   end
 
   it "stops the running projects, the one of the current session last" do

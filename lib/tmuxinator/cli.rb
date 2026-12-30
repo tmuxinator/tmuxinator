@@ -688,16 +688,17 @@ module Tmuxinator
       end
 
       say "tmuxinator projects:"
-      configs = Tmuxinator::Config.configs(
-        active: options[:active],
-        stored_names: true
-      )
+      configs = Tmuxinator::Config.config_file_basenames
+      unless options[:active].nil?
+        # The projects that stop-all would stop, found without running ERB
+        active = Project.active.map(&:first)
+        configs = options[:active] ? configs & active : configs - active
+      end
       if options[:newline]
         say configs.join("\n")
       else
         print_in_columns configs
       end
-      Project.warn_skipped_erb(configs) if options[:active]
     end
 
     desc "version", COMMANDS[:version]
