@@ -177,6 +177,34 @@ describe "a project root that does not exist" do
   describe "on start of a running session" do
     before { allow(project).to receive(:tmux_has_session?).and_return(true) }
 
+    context "with an on_project_restart hook" do
+      let(:hooks) { { "on_project_restart" => "touch restarted" } }
+
+      it "skips the hook without losing the existing session" do
+        _, stderr, status = run(project.render)
+
+        expect(status.exitstatus).to eq 0
+        expect(stderr).to include "on_project_restart did not run"
+        expect(File).not_to exist(File.join(dir, "restarted"))
+        expect(tmux_calls).to include "-u"
+      end
+
+      context "when on_project_start creates the root" do
+        let(:hooks) do
+          super().merge("on_project_start" => "mkdir #{root.shellescape}")
+        end
+
+        it "retries the root before running on_project_restart" do
+          _, stderr, status = run(project.render)
+
+          expect(status.exitstatus).to eq 0
+          expect(stderr).not_to include "on_project_restart did not run"
+          expect(File).to exist(File.join(root, "restarted"))
+          expect(File).not_to exist(File.join(dir, "restarted"))
+        end
+      end
+    end
+
     it "still attaches" do
       status = run(project.render).last
 

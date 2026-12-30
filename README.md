@@ -352,6 +352,13 @@ project:
 
 `tmuxinator local` runs the same hooks as `tmuxinator start`.
 
+If tmuxinator cannot enter the project root, `on_project_start` still runs
+in the directory you started tmuxinator from. This lets the hook create or
+clone the project. Use absolute paths in that hook when the root might be
+missing. Before running `on_project_restart`, tmuxinator retries the root.
+If it is still unavailable, tmuxinator warns and skips the restart hook.
+You can still attach to the existing session.
+
 tmuxinator runs hooks with `/bin/sh`, not with your `$SHELL`, so write them in
 POSIX shell syntax or call another shell yourself, for example
 `zsh -c '...'`. To run something in every pane, such as activating an
