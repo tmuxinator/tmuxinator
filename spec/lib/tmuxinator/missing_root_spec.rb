@@ -205,6 +205,49 @@ describe "a project root that does not exist" do
       end
     end
 
+    context "when the root exists and attach is disabled" do
+      before { Dir.mkdir(root) }
+
+      let(:hooks) { { "attach" => false, "on_project_restart" => "false" } }
+
+      it "returns the failing restart hook's status" do
+        expect(run(project.render).last.exitstatus).to eq 1
+      end
+
+      context "with an exit hook" do
+        let(:hooks) { super().merge("on_project_exit" => "echo $?") }
+
+        it "passes the restart hook's status to on_project_exit" do
+          expect(run(project.render).first).to eq "1\n"
+        end
+      end
+
+      context "when the start hook fails" do
+        let(:hooks) do
+          super().merge(
+            "on_project_start" => "false", "on_project_restart" => "echo $?"
+          )
+        end
+
+        it "preserves the status seen by on_project_restart" do
+          expect(run(project.render).first).to eq "1\n"
+        end
+      end
+    end
+
+    context "when the start hook creates the root and changes directory" do
+      let(:hooks) do
+        {
+          "on_project_start" => "mkdir #{root.shellescape} && cd /",
+          "on_project_restart" => "pwd"
+        }
+      end
+
+      it "keeps the start hook's working directory" do
+        expect(run(project.render).first).to eq "/\n"
+      end
+    end
+
     it "still attaches" do
       status = run(project.render).last
 
