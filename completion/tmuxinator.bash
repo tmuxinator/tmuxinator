@@ -1,8 +1,10 @@
 _tmuxinator() {
     COMPREPLY=()
-    local word previous current
+    local word previous="" current
     word="${COMP_WORDS[COMP_CWORD]}"
-    previous=${COMP_WORDS[COMP_CWORD-1]-}
+    if [[ $COMP_CWORD -gt 0 ]]; then
+        previous=${COMP_WORDS[COMP_CWORD-1]-}
+    fi
     current=${2-$word}
 
     case ${COMP_WORDS[1]-} in

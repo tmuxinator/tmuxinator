@@ -87,6 +87,11 @@ describe "Bash completion" do
     output.force_encoding(Encoding::UTF_8).split("\n")
   end
 
+  it "offers nothing when completing the command word itself" do
+    expect(complete(setup: "exec 2>&1")).to eq([])
+    expect(complete(setup: "set -eu; exec 2>&1")).to eq([])
+  end
+
   it "offers commands and project names as written" do
     expect(complete("")).to eq(["new", "start"] + projects)
     expect(complete("pl")).to eq(["plain"])
@@ -128,6 +133,13 @@ describe "Bash completion" do
   context "with a redirection after delete" do
     let(:projects) { ["alpha"] }
 
+    it "enables default file completion for a redirection target" do
+      setup = 'compopt() { printf "%s\n" "$@"; }'
+
+      expect(complete("delete", "<", "./config/my", setup: setup)).
+        to eq(["-o", "default"])
+    end
+
     it "leaves redirection targets to file completion" do
       ["delete", "rm", "d"].each do |command|
         [">", ">>", "<", ">|", "&>"].each do |operator|
@@ -150,8 +162,8 @@ describe "Bash completion" do
   end
 
   # Readline performs file completion and inserts the resulting text into the
-  # command line. Check which arguments Bash executes after Tab and Enter.
-  it "completes project config paths in an interactive Bash session" do
+  # command line. Check that Bash opens the redirect and passes the arguments.
+  it "completes config and redirect paths in an interactive Bash session" do
     Dir.mktmpdir do |dir|
       paths = ["config/my project.yml", "home/my.yml", "onlydir/inside.yml"]
       paths.each do |path|
@@ -178,6 +190,7 @@ describe "Bash completion" do
         config = "./config/my project.yml"
         home_config = File.join(env.fetch("HOME"), "my.yml")
         {
+          "delete < ./config/my\t" => "<delete>",
           "start -p ./config/my\t" => "<start><-p><#{config}>",
           "stop --project-config ./config/my\\ p\t" =>
             "<stop><--project-config><#{config}>",
@@ -408,6 +421,10 @@ describe "Zsh completion" do
   it "completes project config paths for -p and --project-config" do
     {
       "tmuxinator start -p ./pro" => "tmuxinator start -p ./project.yml ",
+      "tmuxinator s -p ./pro" => "tmuxinator s -p ./project.yml ",
+      "tmuxinator stop -p ./pro" => "tmuxinator stop -p ./project.yml ",
+      "tmuxinator st -p ./pro" => "tmuxinator st -p ./project.yml ",
+      "tmuxinator debug -p ./pro" => "tmuxinator debug -p ./project.yml ",
       "tmuxinator start --project-config ./pro" =>
         "tmuxinator start --project-config ./project.yml ",
       "tmuxinator start --project-config=./pro" =>
@@ -424,6 +441,12 @@ describe "Zsh completion" do
       to eq("tmuxinator rm alpha web:prod ")
     expect(complete("tmuxinator start alpha we")).
       to eq("tmuxinator start alpha we")
+    ["copy", "open", "edit"].each do |command|
+      expect(complete("tmuxinator #{command} al")).
+        to eq("tmuxinator #{command} alpha ")
+      line = "tmuxinator #{command} alpha we"
+      expect(complete(line)).to eq(line)
+    end
   end
 
   context "with the Bash script loaded via bashcompinit" do
