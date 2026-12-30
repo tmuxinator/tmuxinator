@@ -120,9 +120,11 @@ tmuxinator_cd_dir=$PWD
   <%- if root? && hook_on_project_restart -%>
   tmuxinator_start_status=$?
   if [ "$tmuxinator_cd_status" = 0 ] || { [ "$PWD" != "$tmuxinator_cd_dir" ] && [ -d <%= root %> ]; } || cd <%= root %>; then
-    (exit "$tmuxinator_start_status")
+    # Restore each status in an AND list so set -e does not act on it.
+    (exit "$tmuxinator_start_status") && :
     <%= hook_on_project_restart %>
-    (exit $?)
+
+    (exit $?) && :
   else
     printf 'Project %s: cannot enter root %s, so on_project_restart did not run\n' <%= root_error_name %> <%= root %> >&2
   fi

@@ -205,6 +205,46 @@ describe "a project root that does not exist" do
       end
     end
 
+    context "when the root exists and the start hook sets errexit" do
+      before { Dir.mkdir(root) }
+
+      let(:hooks) do
+        {
+          "on_project_start" => "set -e",
+          "on_project_restart" => "echo restart",
+          "on_project_exit" => "echo exit"
+        }
+      end
+
+      context "when the start hook ends in a short-circuited AND list" do
+        let(:hooks) do
+          super().merge("on_project_start" => "set -e\nfalse && echo loaded")
+        end
+
+        it "still runs the restart hook, attaches and runs the exit hook" do
+          stdout, _, status = run(project.render)
+
+          expect(status.exitstatus).to eq 0
+          expect(stdout).to eq "restart\nexit\n"
+          expect(tmux_calls).to include "-u"
+        end
+      end
+
+      context "when the restart hook ends in a short-circuited AND list" do
+        let(:hooks) do
+          super().merge("on_project_restart" => "false && echo loaded")
+        end
+
+        it "still attaches and runs the exit hook" do
+          stdout, _, status = run(project.render)
+
+          expect(status.exitstatus).to eq 0
+          expect(stdout).to eq "exit\n"
+          expect(tmux_calls).to include "-u"
+        end
+      end
+    end
+
     context "when the root exists and attach is disabled" do
       before { Dir.mkdir(root) }
 
