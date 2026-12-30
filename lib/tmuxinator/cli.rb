@@ -379,12 +379,9 @@ module Tmuxinator
       end
 
       def warn_unsupported_version(suppress_flag, project = nil)
-        show_version_warning if version_warning?(suppress_flag, project)
-      end
+        return unless version_warning?(suppress_flag, project)
 
-      def show_version_warning
         say Tmuxinator::TmuxVersion::UNSUPPORTED_VERSION_MSG, :red
-        show_continuation_prompt
       end
 
       def show_continuation_prompt

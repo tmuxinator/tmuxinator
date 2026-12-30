@@ -688,7 +688,8 @@ describe Tmuxinator::Cli do
         allow(Tmuxinator::TmuxVersion).to receive(:supported?).and_return(false)
       end
 
-      it "prints the warning" do
+      it "prints the warning without waiting for input" do
+        expect($stdin).not_to receive(:getc)
         out, _err = capture_io { cli.start }
         expect(out).to include "WARNING"
       end
