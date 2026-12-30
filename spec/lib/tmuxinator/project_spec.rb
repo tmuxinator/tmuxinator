@@ -1288,6 +1288,20 @@ describe Tmuxinator::Project do
       end
     end
 
+    it "rejects mappings in command lists, including nested lists" do
+      ["pre_window", "pre_tab"].each do |key|
+        mapping = { "echo foo" => "bar" }
+        [[mapping], ["echo first", [mapping]]].each do |commands|
+          project.yaml[key] = commands
+
+          expect { project.pre_window }.to raise_error(
+            RuntimeError,
+            "#{key}: expected a command, not a YAML mapping. Quote the command."
+          )
+        end
+      end
+    end
+
     context "pre_window in yaml is string" do
       before { project.yaml["pre_window"] = "mysql.server start" }
 

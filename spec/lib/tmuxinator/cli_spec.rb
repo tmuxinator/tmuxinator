@@ -1280,6 +1280,31 @@ describe Tmuxinator::Cli do
       end
     end
 
+    it "reports an ERB syntax error before writing a project file" do
+      template = "#{@xdg}/default.yml"
+      File.write(template, "<% if %>\n")
+
+      expect(exit_message(%w[new q])).
+        to eq("Failed to parse config file: #{template}: ERB syntax error\n")
+      expect(File).not_to exist("#{@xdg}/q.yml")
+    end
+
+    it "reports a file in place of the configured directory" do
+      path = "#{@xdg}/config"
+      File.write(path, "")
+      allow(Tmuxinator::Config).to receive(:environment).and_call_original
+      allow(Tmuxinator::Config).to receive(:environment?).and_call_original
+      allow(ENV).to receive(:[]).and_call_original
+      allow(ENV).to receive(:[]).with("TMUXINATOR_CONFIG").and_return(path)
+
+      message = "Can't create #{path}: File exists\n"
+      expect(exit_message(%w[new q])).to eq(message)
+      # "stop-all" is looked up as a project before Thor starts
+      expect do
+        expect { cli.bootstrap(%w[stop-all -y]) }.to raise_error(SystemExit)
+      end.to output(message).to_stderr
+    end
+
     it "reports a missing destination folder", :aggregate_failures do
       allow(FileUtils).to receive(:copy_file).and_call_original
       File.write("#{@xdg}/g.yml", "name: g\n")
