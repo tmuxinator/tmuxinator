@@ -128,12 +128,14 @@ module Tmuxinator
         local_project
       end
 
-      # A short name in TMUXINATOR_CONFIG takes precedence over even an
-      # exact name in a folder that 'list' does not show.
+      # With exact: true, look only in the folders that 'list' shows.
+      # Otherwise, a short name in TMUXINATOR_CONFIG takes precedence over
+      # even an exact name in a folder that 'list' does not show.
       def global_project(name, exact: false)
         listed = directories
-        project_in(listed, name, exact: exact) ||
-          project_in([xdg, home] - listed, name, exact: exact)
+        return project_in(listed, name, exact: true) if exact
+
+        project_in(listed, name) || project_in([xdg, home] - listed, name)
       end
 
       def local_project
@@ -358,7 +360,7 @@ module Tmuxinator
 
       # Prefer an exact match across these folders. For a lookup, keep the
       # first matching file name as a fallback. New and copy need exact names.
-      def project_in(folders, name, exact:)
+      def project_in(folders, name, exact: false)
         fallback = nil
         folders.each do |directory|
           next if String(directory).empty?
