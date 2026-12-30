@@ -8,6 +8,17 @@ _tmuxinator() {
     current=${2-$word}
 
     case ${COMP_WORDS[1]-} in
+        start|s|stop|st|debug|delete|rm|d)
+            case $previous in
+                '>'|'>>'|'<'|'>|'|'&>'|'&>>'|'<>'|'<<'|'<<-'|'<<<'|'<&'|'>&')
+                    _tmuxinator_complete_files
+                    return 0
+                    ;;
+            esac
+            ;;
+    esac
+
+    case ${COMP_WORDS[1]-} in
         start|s|stop|st|debug)
             if [[ $word == --project-config=* && ${2-} == --project-config=* ]]; then
                 # Without '=' in COMP_WORDBREAKS, Readline replaces the whole option.
@@ -23,14 +34,6 @@ _tmuxinator() {
                 _tmuxinator_complete_files
                 return 0
             fi
-            ;;
-        delete|rm|d)
-            case $previous in
-                '>'|'>>'|'<'|'>|'|'&>'|'&>>'|'<>'|'<<'|'<<-'|'<<<'|'<&'|'>&')
-                    _tmuxinator_complete_files
-                    return 0
-                    ;;
-            esac
             ;;
     esac
 
@@ -79,9 +82,9 @@ _tmuxinator_reply() {
             # also drops a lone one at the end, which readline leaves when the
             # names go on with different escaped characters, and then fails
             IFS= read prefix <<< "$word" || :
-            # Bash 3 keeps the whole word but Readline may replace only the
-            # part after a colon. Decode the part Readline keeps, too.
-            if [[ $word == *:"$current" ]]; then
+            # Bash 3 keeps the whole word but Readline may replace only a
+            # suffix. Decode the part Readline keeps, too.
+            if [[ $word != "$current" && $word == *"$current" ]]; then
                 IFS= read retained <<< "${word%"$current"}" || :
             fi
             ;;

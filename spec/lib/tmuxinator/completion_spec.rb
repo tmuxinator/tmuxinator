@@ -151,6 +151,31 @@ describe "Bash completion" do
     end
   end
 
+  context "with project names that contain an equals sign or an at sign" do
+    let(:projects) { ["a=b:c", "me@host", "my app=prod"] }
+
+    it "offers the part after an equals sign" do
+      expect(complete("start", "a=b", readline_word: "b", setup: "set -eu")).
+        to eq(["b:c"])
+      expect(complete("start", "a=", readline_word: "")).to eq(["b:c"])
+      expect(complete("start", 'my\ app=p', readline_word: "p")).to eq(["prod"])
+      expect(complete("start", '"a=b', readline_word: "a=b")).to eq(["a=b:c"])
+    end
+
+    it "offers the part starting at an at sign" do
+      expect(complete("start", "me@h", readline_word: "@h")).to eq(["@host"])
+    end
+  end
+
+  ["start", "debug"].each do |command|
+    it "enables file completion for redirection targets after #{command}" do
+      setup = 'compopt() { printf "%s\n" "$@"; }'
+
+      expect(complete(command, ">", "al", readline_word: "al", setup: setup)).
+        to eq(["-o", "default"])
+    end
+  end
+
   def read_bash_prompt(output)
     Timeout.timeout(5) do
       transcript = +""
