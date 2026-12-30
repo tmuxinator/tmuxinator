@@ -167,6 +167,43 @@ describe "Bash completion" do
     end
   end
 
+  context "with the cursor inside a word" do
+    let(:projects) do
+      ["test-app", "a=a-app", "a=bbbb", "éé-app", "a\u2003a-app"]
+    end
+
+    def complete_at(before, after, word, readline_word)
+      setup = <<-BASH
+        set -eu
+        export LC_ALL=C.UTF-8
+        COMP_LINE='tmuxinator start #{before}'
+        case ${BASH_VERSINFO[0]}.${BASH_VERSINFO[1]} in
+          3.*|4.[0-2]) COMP_POINT=#{"tmuxinator start #{before}".bytesize} ;;
+          *) COMP_POINT=${#COMP_LINE} ;;
+        esac
+        COMP_LINE+='#{after}'
+      BASH
+      complete("start", word, readline_word: readline_word, setup: setup)
+    end
+
+    it "offers the whole name when Readline keeps none of the prefix" do
+      expect(complete_at("t", "est", "test", "t")).to eq(["test-app"])
+      expect(complete_at("", "test", "test", "")).to eq(["test-app"])
+      expect(complete_at("a", "=a", "a=a", "a")).to eq(["a=a-app"])
+      expect(complete_at("é", "é", "éé", "é")).to eq(["éé-app"])
+      expect(complete_at("a", "\u2003a", "a\u2003a", "a")).
+        to eq(["a\u2003a-app"])
+    end
+
+    it "offers the suffix when Readline keeps part of the prefix" do
+      expect(complete_at("a=b", "b", "a=bb", "b")).to eq(["bbbb"])
+      expect(complete_at("a=a", "", "a=a", "a")).to eq(["a-app"])
+      expect(complete_at("a=a\\\n", "", "a=a\\\n", "a\\\n")).to eq(["a-app"])
+      expect(complete_at("a=a", " -n x", "a=a", "a")).to eq(["a-app"])
+      expect(complete_at("a=a", ">log", "a=a", "a")).to eq(["a-app"])
+    end
+  end
+
   ["start", "debug"].each do |command|
     it "enables file completion for redirection targets after #{command}" do
       setup = 'compopt() { printf "%s\n" "$@"; }'
