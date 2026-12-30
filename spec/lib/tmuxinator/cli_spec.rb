@@ -1217,12 +1217,43 @@ describe Tmuxinator::Cli do
           expect(Kernel).to receive(:system).
             with("/bin/sh", "-c", '$EDITOR "$1"', "sh", path).and_return(true)
 
-          ARGV.replace([command, "old"])
+          name = file.include?("/archive/") ? "archive/old" : "old"
+          ARGV.replace([command, name])
           capture_io { cli.start }
 
           expect(Dir["#{File.dirname(@xdg)}/**/*.{yml,yaml}"]).to eq([path])
           expect(File.read(path)).to eq("name: old\n")
         end
+      end
+    end
+
+    ["edit", "open"].each do |command|
+      it "makes `#{command}` accept the short name of a nested file" do
+        path = "#{@xdg}/archive/old.yml"
+        File.write(path, "name: old\n")
+        expect(Kernel).to receive(:system).
+          with("/bin/sh", "-c", '$EDITOR "$1"', "sh", path).and_return(true)
+
+        ARGV.replace([command, "old"])
+        capture_io { cli.start }
+      end
+    end
+
+    [%w[new api], %w[copy source api]].each do |args|
+      it "makes `#{args.first}` create api without touching archive/api" do
+        path = "#{@xdg}/api.yml"
+        nested = "#{@xdg}/archive/api.yml"
+        File.write(nested, "name: nested\n")
+        File.write("#{@xdg}/source.yml", "name: source\n")
+        allow(FileUtils).to receive(:copy_file).and_call_original
+        expect(Kernel).to receive(:system).
+          with("/bin/sh", "-c", '$EDITOR "$1"', "sh", path).and_return(true)
+
+        ARGV.replace(args)
+        capture_io { cli.start }
+
+        expect(File).to exist(path)
+        expect(File.read(nested)).to eq("name: nested\n")
       end
     end
   end
@@ -1839,8 +1870,8 @@ describe Tmuxinator::Cli do
       end
 
       before do
-        allow(Tmuxinator::Config).to receive(:project).with("foo") { @foo }
-        allow(Tmuxinator::Config).to receive(:project).with("bar") { @bar }
+        allow(Tmuxinator::Config).to receive(:environment).
+          and_return(File.dirname(@foo))
         allow($stdin).to receive_messages(gets: "y")
         allow(Kernel).to receive(:system)
       end

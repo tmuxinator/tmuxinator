@@ -484,8 +484,15 @@ describe Tmuxinator::Config, :in_tmpdir do
     end
 
     context "with duplicate project files" do
-      it "is the first .yml file found" do
+      it "is the first .yml file found when both are nested" do
         expect(described_class.global_project("local-dup")).to eq first_dup
+      end
+
+      it "finds both files by their names when one is at the top level" do
+        allow(described_class).to receive(:xdg).and_return(home_config_dir)
+        expect(described_class.global_project("local-dup")).
+          to eq "#{home_config_dir}/local-dup.yml"
+        expect(described_class.global_project("dup/local-dup")).to eq first_dup
       end
     end
 
@@ -540,6 +547,15 @@ describe Tmuxinator::Config, :in_tmpdir do
     it "lists .yaml files too" do
       expect(described_class.configs).
         to eq(["api", "old", "sub/old", "sub/web"])
+    end
+
+    it "accepts a short name when there is no exact match" do
+      expect(described_class.project("web")).to eq "#{@xdg}/sub/web.yaml"
+    end
+
+    it "prefers an exact name to a short name in an earlier folder" do
+      FileUtils.touch("#{@home}/web.yml")
+      expect(described_class.project("web")).to eq "#{@home}/web.yml"
     end
 
     it "finds every listed project by its name" do

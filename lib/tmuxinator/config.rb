@@ -128,11 +128,21 @@ module Tmuxinator
         local_project
       end
 
-      # Pathname of given project searching only global directories
-      def global_project(name)
-        project_in(environment, name) ||
-          project_in(xdg, name) ||
-          project_in(home, name)
+      # Prefer a name shown by 'list' in any folder. A short name is only
+      # a fallback for looking up a project, never for choosing where to write.
+      def global_project(name, exact: false)
+        fallback = nil
+        [environment, xdg, home].each do |directory|
+          next if String(directory).empty?
+
+          project_files(directory).each do |path|
+            return path if relative_name(path, directory) == name
+            next if exact || fallback
+
+            fallback = path if File.basename(path, ".*") == name
+          end
+        end
+        fallback
       end
 
       def local_project
@@ -145,8 +155,8 @@ module Tmuxinator
 
       # Pathname of the given project. Never the local project file, which only
       # validate may choose for a name
-      def project(name)
-        global_project(name) || default_project(name)
+      def project(name, exact: false)
+        global_project(name, exact: exact) || default_project(name)
       end
 
       def template
@@ -353,18 +363,6 @@ module Tmuxinator
 
       def asset_path(asset)
         "#{File.dirname(__FILE__)}/assets/#{asset}"
-      end
-
-      # The first pathname of the project named 'name' found while
-      # recursively searching 'directory'. The name may include sub-folders, as
-      # in config_file_basenames.
-      def project_in(directory, name)
-        return nil if String(directory).empty?
-
-        project_files(directory).detect do |path|
-          File.basename(path, ".*") == name ||
-            relative_name(path, directory) == name
-        end
       end
 
       # Sorted pathnames of all project files in 'directory' and its sub-folders
