@@ -375,7 +375,10 @@ describe Tmuxinator::Project do
       described_class.new(yaml, **options)
     end
 
-    ["=a", "@1", "%1", "~", "{marked}", "{mouse}"].each do |name|
+    [
+      "=a", "@1", "%1", "~", "{marked}", "{mouse}", "{exact}x", "{active}",
+      "{current}"
+    ].each do |name|
       it "targets #{name} exactly" do
         project = project_named(name)
         exact = "=#{name}".shellescape
@@ -1749,7 +1752,7 @@ describe Tmuxinator::Project do
 
     [
       "a.b", ".a", "a.", "=w", "@x", "+x", "-1", "!", "^", "$", "+", "-",
-      "{start}", "{last}", "C#", "a\\b"
+      "{start}", "{last}", "C#", "a\\b", "{best}x", "{exact}x", "{current}"
     ].each do |window|
       it "selects #{window} by its index" do
         project = project_starting_in(window)
