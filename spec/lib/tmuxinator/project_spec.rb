@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "spec_helper"
+require "open3"
 require "tmpdir"
 
 describe Tmuxinator::Project do
@@ -204,6 +205,26 @@ describe Tmuxinator::Project do
         rendered = project_with_alias.render
         expect(rendered).to_not be_empty
         expect(rendered).to include("alias_is_working")
+      end
+    end
+  end
+
+  describe ".load with a project file that reads Thor::VERSION" do
+    # In a process of its own, as other code here may define the constant
+    it "gives the version of thor" do
+      Tempfile.create(["project", ".yml"]) do |file|
+        file.write("name: <%= Thor::VERSION %>\nwindows:\n  - editor: vim\n")
+        file.close
+        lib = File.expand_path("../../../lib", __dir__)
+        script = 'require "tmuxinator"; ' \
+          'print Tmuxinator::Project.load(ARGV.first).yaml["name"]'
+
+        stdout, stderr, status = Open3.capture3(
+          RbConfig.ruby, "-I", lib, "-e", script, file.path
+        )
+
+        expect(status.exitstatus).to eq(0), stderr
+        expect(stdout).to match(/\A1\.\d+\.\d+\z/)
       end
     end
   end
@@ -1731,6 +1752,42 @@ describe Tmuxinator::Project do
     context "with deprecations" do
       it "is not empty" do
         expect(project_with_deprecations.deprecations).to_not be_empty
+      end
+    end
+
+    context "with a deprecated option" do
+      let(:windows) { [{ "editor" => "vim" }] }
+
+      {
+        "rbenv" => :RBENVRVM_DEP_MSG,
+        "rvm" => :RBENVRVM_DEP_MSG,
+        "cli_args" => :CLIARGS_DEP_MSG,
+        "pre" => :PRE_DEP_MSG,
+        "post" => :POST_DEP_MSG
+      }.each do |option, message|
+        it "reports the deprecation of #{option}" do
+          deprecated = Tmuxinator::Project.new(
+            "name" => "t", option => "x", "windows" => windows
+          )
+
+          expect(deprecated.deprecations).to eq(
+            [Tmuxinator::Project.const_get(message)]
+          )
+        end
+
+        it "reports the deprecation of #{option} with wemux" do
+          deprecated = Tmuxinator::Project.new(
+            "name" => "t", option => "x", "windows" => windows,
+            "tmux_command" => "wemux"
+          )
+
+          expect(deprecated.deprecations).to eq(
+            [
+              Tmuxinator::Project.const_get(message),
+              Tmuxinator::Project::WEMUX_DEP_MSG
+            ]
+          )
+        end
       end
     end
 

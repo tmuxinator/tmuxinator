@@ -743,18 +743,5 @@ describe Tmuxinator::Config, :in_tmpdir do
         end
       end
     end
-
-    context "when no project can be found" do
-      it "should raise with NO_PROJECT_FOUND_MSG" do
-        expect(described_class).to receive_messages(
-          valid_project_config?: false,
-          valid_local_project?: false,
-          valid_standard_project?: false
-        )
-        expect do
-          described_class.validate
-        end.to raise_error RuntimeError, %r{Project could not be found\.}
-      end
-    end
   end
 end

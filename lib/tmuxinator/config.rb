@@ -4,6 +4,7 @@ module Tmuxinator
   class Config
     LOCAL_DEFAULTS = ["./.tmuxinator.yml", "./.tmuxinator.yaml"].freeze
     NO_LOCAL_FILE_MSG = "Project file at ./.tmuxinator.yml doesn't exist."
+    # Not raised by tmuxinator; kept, as it is public
     NO_PROJECT_FOUND_MSG = "Project could not be found."
     TMUX_MASTER_VERSION = Float::INFINITY
     # A version as tmux reports it, such as "3.4", "next-3.9" or "master"
@@ -262,12 +263,11 @@ module Tmuxinator
                          project_config
                        elsif ask_local || valid_local_project?(name)
                          local_project
-                       elsif valid_standard_project?(name)
-                         project(name)
                        else
-                         # This branch should never be reached,
-                         # but just in case ...
-                         raise NO_PROJECT_FOUND_MSG
+                         # There is a name here, so this raises unless it has
+                         # a project
+                         valid_standard_project?(name)
+                         project(name)
                        end
 
         project = Tmuxinator::Project.load(project_file, options)

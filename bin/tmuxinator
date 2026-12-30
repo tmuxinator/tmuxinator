@@ -3,7 +3,6 @@
 
 $:.unshift File.expand_path("../lib", __dir__)
 
-require "thor"
 require "tmuxinator"
 
 Tmuxinator::Cli.bootstrap ARGV

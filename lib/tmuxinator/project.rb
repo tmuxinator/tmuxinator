@@ -648,32 +648,12 @@ module Tmuxinator
       ]
     end
 
-    def rbenv?
-      yaml["rbenv"]
-    end
-
-    def rvm?
-      yaml["rvm"]
-    end
-
     def rvm_or_rbenv?
       rvm? || rbenv?
     end
 
     def tabs?
       yaml["tabs"]
-    end
-
-    def cli_args?
-      yaml["cli_args"]
-    end
-
-    def pre?
-      yaml["pre"]
-    end
-
-    def post?
-      yaml["post"]
     end
 
     def get_pane_base_index
