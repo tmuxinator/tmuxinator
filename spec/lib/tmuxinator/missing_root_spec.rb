@@ -77,6 +77,29 @@ describe "a project root that does not exist" do
     end
   end
 
+  describe "on start when the windows set their own root" do
+    before { allow(project).to receive(:tmux_has_session?).and_return(false) }
+
+    context "and each one is absolute" do
+      let(:hooks) { { "windows" => [{ "a" => { "root" => dir } }] } }
+
+      it "starts the session" do
+        status = run(project.render).last
+
+        expect(status.exitstatus).to eq 0
+        expect(tmux_calls).to include "new-session"
+      end
+    end
+
+    context "and one is inside the project root" do
+      let(:hooks) { { "windows" => [{ "a" => { "root" => "sub" } }] } }
+
+      it "stops" do
+        expect(run(project.render).last.exitstatus).to eq 1
+      end
+    end
+  end
+
   describe "on start of a running session" do
     before { allow(project).to receive(:tmux_has_session?).and_return(true) }
 

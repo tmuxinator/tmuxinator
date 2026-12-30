@@ -2,21 +2,17 @@
 
 <%- if tmux_has_session? name -%>
 <%- if root? && hook_on_project_stop -%>
-  if cd <%= root %>; then
-    # Run on_project_stop command
-    <%= hook_on_project_stop %>
-
-    # Keeps the script valid after a hook of only comments or one ending in "&&".
-    :
-  else
-    echo Project <%= name %>: cannot enter root <%= root %>, so on_project_stop did not run >&2
-  fi
+  cd <%= root %> || {
+    printf 'Project %s: cannot enter root %s, so on_project_stop did not run\n' <%= name %> <%= root %> >&2
+    <%= tmux_kill_session_command %>
+    exit
+  }
 <%- else -%>
   cd <%= root || "." %>
+<%- end -%>
 
   # Run on_project_stop command
   <%= hook_on_project_stop %>
-<%- end -%>
 
   <%= tmux_kill_session_command %>
 <%- end -%>

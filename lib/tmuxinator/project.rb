@@ -607,6 +607,11 @@ module Tmuxinator
       !root.nil?
     end
 
+    # False when no window starts in the project root, which may then be missing
+    def root_required?
+      root? && !(windows? && windows.all?(&:own_root?))
+    end
+
     def name?
       !name.nil?
     end

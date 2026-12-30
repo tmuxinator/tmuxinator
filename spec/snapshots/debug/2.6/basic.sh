@@ -14,7 +14,7 @@ tmuxinator_cd_status=$?
 
 
 # on_project_start may create a root that was missing, so try it once more.
-[ "$tmuxinator_cd_status" = 0 ] || cd /workspace/basic || { echo Project basic: cannot enter root /workspace/basic >&2; exit 1; }
+[ "$tmuxinator_cd_status" = 0 ] || cd /workspace/basic || { printf 'Project %s: cannot enter root %s\n' basic /workspace/basic >&2; exit 1; }
 
 
   # Run pre command.
