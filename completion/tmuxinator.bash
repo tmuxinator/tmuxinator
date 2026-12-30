@@ -59,6 +59,15 @@ _tmuxinator_complete_files() {
     fi
 }
 
+# Sets the caller's $before to the text before the cursor. COMP_POINT counts
+# bytes before Bash 4.3 and characters since. Fails if LC_ALL is read-only there.
+_tmuxinator_before_cursor() {
+    case ${BASH_VERSINFO[0]-}.${BASH_VERSINFO[1]-} in
+        3.*|4.[0-2]) local LC_ALL=C 2>/dev/null || return ;;
+    esac
+    before=${COMP_LINE:0:${COMP_POINT-0}}
+}
+
 # Adds the names in $1 that continue $word to COMPREPLY. readline inserts them
 # as they are: after an open quote only those that need no escape are offered,
 # and elsewhere they are escaped here. compgen would expand them, and printf %q
@@ -84,8 +93,16 @@ _tmuxinator_reply() {
             IFS= read prefix <<< "$word" || :
             # Bash 3 keeps the whole word but Readline may replace only a
             # suffix. Decode the part Readline keeps, too.
-            if [[ $word != "$current" && $word == *"$current" ]]; then
-                IFS= read retained <<< "${word%"$current"}" || :
+            if [[ $word != "$current" ]]; then
+                local before left=$word
+                if [[ ${COMP_LINE+x} ]] && _tmuxinator_before_cursor; then
+                    while [[ $before != *"$left" ]]; do
+                        left=${left%?}
+                    done
+                fi
+                if [[ $left != "$current" && $left == *"$current" ]]; then
+                    IFS= read retained <<< "${left%"$current"}" || :
+                fi
             fi
             ;;
     esac
