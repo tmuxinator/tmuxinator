@@ -110,6 +110,9 @@ module Tmuxinator
 
     def exit!(msg)
       Kernel.abort(msg)
+    rescue Errno::EPIPE
+      # Thor would report this as a success
+      Kernel.exit(1)
     end
 
     def yes_no(condition)
