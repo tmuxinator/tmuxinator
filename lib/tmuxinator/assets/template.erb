@@ -10,9 +10,17 @@
 <%- end -%>
 
 cd <%= root || "." %>
+<%- if root? -%>
+tmuxinator_cd_status=$?
+<%- end -%>
 
 # Run on_project_start command.
 <%= hook_on_project_start %>
+<%- if root? -%>
+
+# on_project_start may create a root that was missing, so try it once more.
+[ "$tmuxinator_cd_status" = 0 ] || cd <%= root %> || { echo Project <%= name %>: cannot enter root <%= root %> >&2; exit 1; }
+<%- end -%>
 
 <%- if append? || !tmux_has_session?(name) -%>
 

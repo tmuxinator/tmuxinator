@@ -1,0 +1,102 @@
+# frozen_string_literal: true
+
+require "spec_helper"
+require "open3"
+require "tmpdir"
+
+describe "a project root that does not exist" do
+  let(:dir) { Dir.mktmpdir }
+  let(:root) { File.join(dir, "no such") }
+  let(:log) { File.join(dir, "log") }
+  let(:tmux) do
+    File.join(dir, "tmux").tap do |path|
+      File.write(path, "#!/bin/sh\necho \"$1\" >> '#{log}'\n")
+      File.chmod(0o755, path)
+    end
+  end
+  let(:hooks) { {} }
+  let(:project) do
+    Tmuxinator::Project.new(
+      {
+        "name" => "rootless",
+        "root" => root,
+        "tmux_command" => tmux.shellescape,
+        "windows" => [{ "editor" => "vim" }]
+      }.merge(hooks)
+    )
+  end
+
+  before do
+    allow(Tmuxinator::Config).to receive(:version).and_return(3.5)
+    File.write(log, "")
+  end
+
+  after { FileUtils.remove_entry(dir) }
+
+  def run(script)
+    Open3.capture3("/bin/sh", "-c", script, chdir: dir)
+  end
+
+  def tmux_calls
+    File.readlines(log, chomp: true)
+  end
+
+  describe "on start" do
+    before { allow(project).to receive(:tmux_has_session?).and_return(false) }
+
+    context "and nothing creates it" do
+      let(:hooks) { { "pre" => "touch ran", "on_project_first_start" => "touch ran" } }
+
+      it "stops before the other hooks and the new session" do
+        _, stderr, status = run(project.render)
+
+        expect(status.exitstatus).to eq 1
+        expect(stderr).to include "Project rootless: cannot enter root #{root}"
+        expect(File).not_to exist(File.join(dir, "ran"))
+        expect(tmux_calls).not_to include "new-session"
+      end
+    end
+
+    context "and on_project_start creates it" do
+      let(:hooks) do
+        {
+          "on_project_start" => "mkdir #{root.shellescape}",
+          "pre" => "touch ran"
+        }
+      end
+
+      it "runs the rest inside it" do
+        _, _, status = run(project.render)
+
+        expect(status.exitstatus).to eq 0
+        expect(File).to exist(File.join(root, "ran"))
+        expect(tmux_calls).to include "new-session"
+      end
+    end
+  end
+
+  describe "on stop" do
+    let(:hooks) { { "on_project_stop" => "touch ran" } }
+
+    before { allow(project).to receive(:tmux_has_session?).and_return(true) }
+
+    it "skips on_project_stop and still kills the session" do
+      _, stderr, status = run(project.kill)
+
+      expect(status.exitstatus).to eq 0
+      expect(stderr).to include "on_project_stop did not run"
+      expect(File).not_to exist(File.join(dir, "ran"))
+      expect(tmux_calls).to include "kill-session"
+    end
+
+    context "when the root exists" do
+      before { Dir.mkdir(root) }
+
+      it "runs on_project_stop inside it" do
+        run(project.kill)
+
+        expect(File).to exist(File.join(root, "ran"))
+      end
+    end
+  end
+end

@@ -1,10 +1,20 @@
 #!<%= ENV["SHELL"] || "/bin/bash" %>
 
 <%- if tmux_has_session? name -%>
+<%- if root? && hook_on_project_stop -%>
+  if cd <%= root %>; then
+    :
+    # Run on_project_stop command
+    <%= hook_on_project_stop %>
+  else
+    echo Project <%= name %>: cannot enter root <%= root %>, so on_project_stop did not run >&2
+  fi
+<%- else -%>
   cd <%= root || "." %>
 
   # Run on_project_stop command
   <%= hook_on_project_stop %>
+<%- end -%>
 
   <%= tmux_kill_session_command %>
 <%- end -%>
