@@ -7,20 +7,12 @@ describe Tmuxinator::Util do
 
   describe "#current_session_name" do
     def with_env(key, value)
-      had_key = ENV.key?(key)
       original = ENV[key]
-      if value.nil?
-        ENV.delete(key)
-      else
-        ENV[key] = value
-      end
+      # Assigning nil removes the variable
+      ENV[key] = value
       yield
     ensure
-      if had_key
-        ENV[key] = original
-      else
-        ENV.delete(key)
-      end
+      ENV[key] = original
     end
 
     context "when TMUX is not set" do
