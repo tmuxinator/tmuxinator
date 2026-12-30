@@ -70,6 +70,23 @@ jobs:
       - name: Interface snapshots
         run: bundle exec rake interface
 
+  real-tmux:
+    needs: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0'
+          bundler-cache: true
+
+      - name: Test generated scripts with tmux
+        run: bundle exec bash spec/real_tmux.sh
+
   ruby-compatibility:
     needs: interface
     runs-on: ubuntu-latest
