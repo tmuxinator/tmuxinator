@@ -77,6 +77,17 @@ describe "a project root that does not exist" do
     end
   end
 
+  describe "on start of a running session" do
+    before { allow(project).to receive(:tmux_has_session?).and_return(true) }
+
+    it "still attaches" do
+      status = run(project.render).last
+
+      expect(status.exitstatus).to eq 0
+      expect(tmux_calls).to include "-u"
+    end
+  end
+
   describe "on stop" do
     let(:hooks) { { "on_project_stop" => "touch ran" } }
 
@@ -93,6 +104,19 @@ describe "a project root that does not exist" do
 
     context "when the root exists" do
       before { Dir.mkdir(root) }
+
+      ["# only a comment", "true &&", "echo |"].each do |hook|
+        context "and the hook is #{hook.inspect}" do
+          let(:hooks) { { "on_project_stop" => hook } }
+
+          it "still kills the session" do
+            status = run(project.kill).last
+
+            expect(status.exitstatus).to eq 0
+            expect(tmux_calls).to include "kill-session"
+          end
+        end
+      end
 
       it "runs on_project_stop inside it" do
         run(project.kill)
