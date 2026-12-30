@@ -143,6 +143,20 @@ describe Tmuxinator::Project do
         expect(wemux_project.render).to_not be_empty
       end
 
+      it "sets default-path before tmux 1.8" do
+        allow(wemux_project).to receive(:tmux_version).and_return(1.7)
+
+        expect(wemux_project.render).
+          to include("wemux set-option -t wemux default-path ")
+      end
+
+      it "skips the default path setting on tmux 1.8" do
+        allow(wemux_project).to receive(:tmux_version).and_return(1.8)
+
+        expect(wemux_project.render).
+          to_not include("wemux set-option -t wemux -c")
+      end
+
       it "warns in the script when the session environment is unsupported" do
         wemux_project.yaml["environment"] = { "MODE" => "dev" }
         allow(wemux_project).to receive_messages(
