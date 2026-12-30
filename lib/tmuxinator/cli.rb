@@ -166,8 +166,8 @@ module Tmuxinator
 
       def new_project_with_session(name, session)
         if Tmuxinator::Config.version < 1.6
-          raise "Creating projects from sessions is unsupported\
-            for tmux version 1.5 or lower."
+          exit! "Creating projects from sessions is unsupported " \
+                "for tmux version 1.5 or lower."
         end
 
         # Names and paths may contain spaces and newlines, so separate fields
@@ -189,7 +189,7 @@ module Tmuxinator
                                         tmux_target(target))
 
         unless !session.empty? && [s0, s1, s2].all?(&:success?)
-          raise "Session '#{session}' doesn't exist."
+          exit! "Session '#{session}' doesn't exist."
         end
 
         project_root = captured_default_path(tmux_options)
@@ -225,11 +225,9 @@ module Tmuxinator
 
         path = config_path(name, local: options[:local], exact: true)
         confirm_overwrite(path) unless options[:force]
-        File.open(path, "w") do |f|
-          # Project files are evaluated as ERB on load, so write each opening
-          # tag in the captured values as an expression that renders it back.
-          f.write(YAML.dump(yaml).gsub("<%", "<%= '<%' %>"))
-        end
+        # Project files are evaluated as ERB on load, so write each opening
+        # tag in the captured values as an expression that renders it back.
+        write_project_file(path, YAML.dump(yaml).gsub("<%", "<%= '<%' %>"))
       end
 
       # Thor asks with Ruby's line editor, which writes cursor control codes
@@ -322,8 +320,14 @@ module Tmuxinator
       def generate_project_file(name, path, local: false)
         config = Tmuxinator::Config.default_or_sample
         erb = Tmuxinator::Project.render_template(config, binding)
-        File.open(path, "w") { |f| f.write(erb) }
+        write_project_file(path, erb)
         path
+      end
+
+      def write_project_file(path, contents)
+        File.open(path, "w") { |file| file.write(contents) }
+      rescue SystemCallError => e
+        exit! "Can't write #{path}: #{SystemCallError.new(e.errno).message}"
       end
 
       def create_project(project_options = {})
@@ -607,7 +611,12 @@ module Tmuxinator
       question = "#{new} already exists, would you like to overwrite it?"
       if !new_exists || yes?(question, :red)
         say "Overwriting #{new}" if new_exists
-        FileUtils.copy_file(existing_config_path, new_config_path)
+        begin
+          FileUtils.copy_file(existing_config_path, new_config_path)
+        rescue SystemCallError => e
+          reason = SystemCallError.new(e.errno).message
+          exit! "Can't copy #{existing} to #{new}: #{reason}"
+        end
       end
 
       open_in_editor(new_config_path)

@@ -462,7 +462,12 @@ module Tmuxinator
                else
                  yaml["pre_window"]
                end
-      parsed_parameters(params)
+      if params.is_a?(Hash)
+        raise "#{pre_tab? ? 'pre_tab' : 'pre_window'}: expected a command, " \
+              "not a YAML mapping. Quote the command."
+      end
+
+      params && parsed_parameters(params).to_s
     end
 
     def post
