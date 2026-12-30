@@ -53,7 +53,11 @@ describe "Bash completion" do
       tmuxinator() {
         case "$1" in
           commands) printf '%s\n' new start ;;
-          completions) if [[ $2 == start ]]; then printf '%s\n' "$PROJECTS"; fi ;;
+          completions)
+            case "$2" in
+              start|delete|rm|d) printf '%s\n' "$PROJECTS" ;;
+            esac
+            ;;
         esac
       }
       source "$SCRIPT"
@@ -81,6 +85,13 @@ describe "Bash completion" do
 
   it "offers project names as written after a command" do
     expect(complete("start", "")).to eq(projects)
+  end
+
+  it "offers further project names only after delete and its aliases" do
+    ["delete", "rm", "d"].each do |command|
+      expect(complete(command, "plain", "pl")).to eq(["plain"])
+    end
+    expect(complete("start", "plain", "pl")).to eq([])
   end
 
   def read_bash_prompt(output)
@@ -260,6 +271,8 @@ describe "Bash completion" do
     expect(complete("pl", setup: setup)).to eq(["plain"])
     expect(complete("start", "pl", setup: setup)).to eq(["plain"])
     expect(complete("start", "none", setup: setup)).to eq([])
+    expect(complete("delete", "plain", "pl", setup: setup)).to eq(["plain"])
+    expect(complete("start", "plain", "pl", setup: setup)).to eq([])
   end
 end
 
@@ -294,9 +307,10 @@ describe "Zsh completion" do
   end
 
   # Types the line and Tab in an interactive Zsh, and returns the command line
-  def complete(line)
+  def complete(line, files: [])
     Dir.mktmpdir do |dir|
       FileUtils.cp(script, File.join(dir, "_tmuxinator"))
+      files.each { |name| File.write(File.join(dir, name), "") }
       rc = <<~'ZSH'
         PS1='READY> '
         unset zle_bracketed_paste
@@ -318,7 +332,8 @@ describe "Zsh completion" do
 
       env = { "DIR" => dir, "TERM" => "dumb" }
       completed = nil
-      with_interactive_shell(env, "zsh", "-f", "-i") do |output, input|
+      zsh = ["zsh", "-f", "-i"]
+      with_interactive_shell(env, *zsh, chdir: dir) do |output, input|
         input.puts('. "$DIR/rc"')
         read_zsh_until(output, /READY> /)
         input.write("#{line}\t\cX")
@@ -345,6 +360,27 @@ describe "Zsh completion" do
     expect(complete("tmuxinator d al")).to eq("tmuxinator d alpha ")
   end
 
+  it "completes project config paths for -p and --project-config" do
+    {
+      "tmuxinator start -p ./pro" => "tmuxinator start -p ./project.yml ",
+      "tmuxinator start --project-config ./pro" =>
+        "tmuxinator start --project-config ./project.yml ",
+      "tmuxinator start --project-config=./pro" =>
+        "tmuxinator start --project-config=./project.yml "
+    }.each do |line, expected|
+      expect(complete(line, files: ["project.yml"])).to eq(expected)
+    end
+  end
+
+  it "completes further project names only after delete and its aliases" do
+    expect(complete("tmuxinator delete alpha we")).
+      to eq("tmuxinator delete alpha web:prod ")
+    expect(complete("tmuxinator rm alpha we")).
+      to eq("tmuxinator rm alpha web:prod ")
+    expect(complete("tmuxinator start alpha we")).
+      to eq("tmuxinator start alpha we")
+  end
+
   context "with the Bash script loaded via bashcompinit" do
     let(:script) do
       File.expand_path("../../../completion/tmuxinator.bash", __dir__)
@@ -360,6 +396,11 @@ describe "Zsh completion" do
 
     it "completes a project name after debug" do
       expect(complete("tmuxinator debug al")).to eq("tmuxinator debug alpha ")
+    end
+
+    it "completes further project names after delete" do
+      expect(complete("tmuxinator delete alpha we")).
+        to eq("tmuxinator delete alpha web:prod ")
     end
   end
 end
