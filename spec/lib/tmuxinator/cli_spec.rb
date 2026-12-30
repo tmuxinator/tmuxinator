@@ -47,6 +47,14 @@ describe Tmuxinator::Cli do
     allow(FileUtils).to receive(:remove_dir)
   end
 
+  def exit_message(args = ARGV)
+    capture_io do
+      expect { cli.start(args) }.to raise_error(SystemExit) do |error|
+        expect(error.status).to eq(1)
+      end
+    end.join
+  end
+
   context "no arguments" do
     it "runs without error" do
       _, err = capture_io { cli.start }
@@ -1270,6 +1278,47 @@ describe Tmuxinator::Cli do
       end
     end
 
+    it "reports a missing destination folder", :aggregate_failures do
+      allow(FileUtils).to receive(:copy_file).and_call_original
+      File.write("#{@xdg}/g.yml", "name: g\n")
+      status = instance_double(Process::Status, success?: true)
+      allow(Tmuxinator::Config).to receive(:version).and_return(3.5)
+      allow(Tmuxinator::Util).to receive(:read_tmux).and_return(["", status])
+
+      expect(exit_message(%w[copy g work/g])).
+        to eq("Can't copy g to work/g: No such file or directory\n")
+      [%w[new work/h], %w[new work/h somesession]].each do |args|
+        expect(exit_message(args)).
+          to eq("Can't write #{@xdg}/work/h.yml: No such file or directory\n")
+      end
+      expect(File).not_to exist("#{@xdg}/work")
+    end
+
+    it "reports a directory at the copy destination" do
+      allow(FileUtils).to receive(:copy_file).and_call_original
+      File.write("#{@xdg}/g.yml", "name: g\n")
+      Dir.mkdir("#{@xdg}/probe.yml")
+      allow($stdin).to receive_messages(gets: "y")
+
+      expected = [
+        "probe already exists, would you like to overwrite it?",
+        "Overwriting probe",
+        "Can't copy g to probe: Is a directory"
+      ]
+      expect(exit_message(%w[copy g probe]).lines.map(&:rstrip)).to eq(expected)
+    end
+
+    it "preserves the source mode when copying a project to a new file" do
+      allow(FileUtils).to receive(:copy_file).and_call_original
+      source = "#{@xdg}/g.yml"
+      File.write(source, "name: g\n")
+      File.chmod(0o600, source)
+
+      capture_io { cli.start(%w[copy g h]) }
+
+      expect(File.stat("#{@xdg}/h.yml").mode & 0o777).to eq(0o600)
+    end
+
     context "with TMUXINATOR_CONFIG set" do
       let(:custom) { "#{File.dirname(@xdg)}/custom" }
 
@@ -1850,8 +1899,9 @@ describe Tmuxinator::Cli do
             )
           end
 
-          it "fails" do
-            expect { cli.start }.to raise_error RuntimeError
+          it "reports the missing session" do
+            expect(exit_message).
+              to eq("Session 'sessiondoesnotexist' doesn't exist.\n")
           end
         end
       end
@@ -1863,7 +1913,9 @@ describe Tmuxinator::Cli do
         end
 
         it "is unsupported" do
-          expect { cli.start }.to raise_error RuntimeError
+          expect(exit_message).
+            to eq("Creating projects from sessions is unsupported " \
+                  "for tmux version 1.5 or lower.\n")
         end
       end
     end

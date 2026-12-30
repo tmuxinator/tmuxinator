@@ -1259,6 +1259,25 @@ describe Tmuxinator::Project do
   describe "#pre_window" do
     subject(:pre_window) { project.pre_window }
 
+    it "sends non-string scalars as text" do
+      [true, 7].each do |command|
+        project.yaml["pre_window"] = command
+        expect(project.windows.first.tmux_pre_window_command).
+          to end_with(" #{command} C-m")
+      end
+    end
+
+    it "rejects a mapping and tells the user to quote the command" do
+      ["pre_window", "pre_tab"].each do |key|
+        project.yaml[key] = { "a" => "b" }
+
+        expect { project.pre_window }.to raise_error(
+          RuntimeError,
+          "#{key}: expected a command, not a YAML mapping. Quote the command."
+        )
+      end
+    end
+
     context "pre_window in yaml is string" do
       before { project.yaml["pre_window"] = "mysql.server start" }
 
