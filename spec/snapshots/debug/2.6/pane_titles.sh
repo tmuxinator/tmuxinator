@@ -11,10 +11,12 @@ cd /workspace/pane-titles
 tmuxinator_cd_status=$?
 
 # Run on_project_start command.
+tmuxinator_cd_dir=$PWD
+(exit $tmuxinator_cd_status)
 
 
 # on_project_start may create a root that was missing, so try it once more.
-[ "$tmuxinator_cd_status" = 0 ] || cd /workspace/pane-titles || { printf 'Project %s: cannot enter root %s\n' pane-titles /workspace/pane-titles >&2; exit 1; }
+[ "$tmuxinator_cd_status" = 0 ] || { [ "$PWD" != "$tmuxinator_cd_dir" ] && [ -d /workspace/pane-titles ]; } || cd /workspace/pane-titles || { printf 'Project %s: cannot enter root %s\n' pane-titles /workspace/pane-titles >&2; exit 1; }
 
 
   # Run pre command.

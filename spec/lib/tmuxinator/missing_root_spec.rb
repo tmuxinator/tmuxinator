@@ -100,6 +100,48 @@ describe "a project root that does not exist" do
     end
   end
 
+  describe "on start when a window root is not a string" do
+    let(:hooks) { { "windows" => [{ "a" => { "root" => false } }] } }
+
+    before { Dir.mkdir(root) }
+
+    it "starts the session" do
+      allow(project).to receive(:tmux_has_session?).and_return(false)
+
+      expect(run(project.render).last.exitstatus).to eq 0
+      expect(tmux_calls).to include "new-session"
+    end
+  end
+
+  describe "on start when the hook reads the status of cd" do
+    let(:hooks) do
+      { "on_project_start" => "[ $? = 0 ] || mkdir #{root.shellescape}" }
+    end
+
+    it "lets the hook create the root" do
+      allow(project).to receive(:tmux_has_session?).and_return(false)
+
+      expect(run(project.render).last.exitstatus).to eq 0
+      expect(File).to exist(root)
+    end
+  end
+
+  describe "on start when the hook creates the root and moves" do
+    let(:hooks) do
+      {
+        "on_project_start" => "mkdir #{root.shellescape} && cd /",
+        "pre" => "pwd > #{log.shellescape}.pwd"
+      }
+    end
+
+    it "leaves the rest where the hook ended" do
+      allow(project).to receive(:tmux_has_session?).and_return(false)
+
+      expect(run(project.render).last.exitstatus).to eq 0
+      expect(File.read("#{log}.pwd")).to eq "/\n"
+    end
+  end
+
   describe "on start of a running session" do
     before { allow(project).to receive(:tmux_has_session?).and_return(true) }
 

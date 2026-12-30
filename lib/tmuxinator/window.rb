@@ -102,7 +102,7 @@ module Tmuxinator
 
     # A relative window root is inside the project root
     def own_root?
-      !_yaml_root.nil? && _yaml_root.start_with?("/", "~")
+      _yaml_root.to_s.start_with?("/", "~")
     end
 
     def root?
