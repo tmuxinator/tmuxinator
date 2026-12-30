@@ -823,7 +823,7 @@ describe Tmuxinator::Project do
         end
       end
 
-      it "stops the others if a project fails to load" do
+      it "stops the others and reports a skipped project" do
         web = project_named("web")
         allow(web).to receive(:kill).and_return("kill web")
         allow(Tmuxinator::Config).to receive(:validate) do |name:|
@@ -831,8 +831,9 @@ describe Tmuxinator::Project do
         end
 
         expect(Kernel).to receive(:system).with("kill web")
-        expect { described_class.stop_all(["notes", "web"]) }.
-          to output("Skipping notes: no windows\n").to_stderr
+        expect do
+          expect(described_class.stop_all(["notes", "web"])).to be true
+        end.to output("Skipping notes: no windows\n").to_stderr
       end
     end
   end
