@@ -28,12 +28,13 @@ describe Tmuxinator::Cli do
     it "says the file is missing and fails without opening an editor" do
       expect(Kernel).not_to receive(:system)
 
-      out, = capture_io do
+      out, err = capture_io do
         expect { cli.bootstrap(["edit", "--local"]) }.
           to raise_error(SystemExit) { |error| expect(error.status).to eq 1 }
       end
 
-      expect(out).to eq "Project file at ./.tmuxinator.yml doesn't exist.\n"
+      expect(out).to be_empty
+      expect(err).to eq "Project file at ./.tmuxinator.yml doesn't exist.\n"
       expect(File).not_to exist(".tmuxinator.yml")
     end
   end

@@ -109,8 +109,7 @@ module Tmuxinator
     private_class_method :run_to_files
 
     def exit!(msg)
-      puts msg
-      Kernel.exit(1)
+      Kernel.abort(msg)
     end
 
     def yes_no(condition)
