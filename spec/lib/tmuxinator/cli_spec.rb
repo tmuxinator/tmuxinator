@@ -2190,6 +2190,20 @@ describe Tmuxinator::Cli do
       end
     end
 
+    it "asks once and deletes once when a project name is repeated",
+       :in_tmpdir do
+      ARGV.replace(%w[delete foo foo])
+      config = Tmuxinator::Config.default_project("foo")
+      File.write(config, "name: foo\n")
+      expect($stdin).to receive(:gets).once.and_return("y")
+      expect(FileUtils).to receive(:rm).with(config).once.and_call_original
+
+      out, err = capture_io { expect { cli.start }.not_to raise_error }
+      expect(out.scan("Are you sure you want to delete foo?").size).to eq(1)
+      expect(err).to be_empty
+      expect(File.exist?(config)).to be false
+    end
+
     context "with multiple arguments" do
       before do
         ARGV.replace(["delete", "foo", "bar"])
@@ -2244,16 +2258,18 @@ describe Tmuxinator::Cli do
                             "missing-between does not exist!\n")
         end
 
-        it "does the same when no one reads standard error" do
-          allow(cli).to receive(:new).and_wrap_original do |original, *args|
-            original.call(*args).tap do |instance|
-              allow(instance).to receive(:say_error).and_raise(Errno::EPIPE)
+        [Errno::EPIPE, Errno::ENOSPC].each do |write_error|
+          it "does the same when writing to stderr raises #{write_error}" do
+            allow(cli).to receive(:new).and_wrap_original do |original, *args|
+              original.call(*args).tap do |instance|
+                allow(instance).to receive(:say_error).and_raise(write_error)
+              end
             end
-          end
-          expect(FileUtils).to receive(:rm).with("foo.yml")
-          expect(FileUtils).to receive(:rm).with("bar.yml")
+            expect(FileUtils).to receive(:rm).with("foo.yml")
+            expect(FileUtils).to receive(:rm).with("bar.yml")
 
-          delete_failure_output
+            delete_failure_output
+          end
         end
       end
 
