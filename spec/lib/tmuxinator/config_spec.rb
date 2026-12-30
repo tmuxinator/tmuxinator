@@ -420,19 +420,31 @@ describe Tmuxinator::Config, :in_tmpdir do
 
   describe "#server_sessions" do
     it "gives the server's process ID and sessions" do
-      allow(Tmuxinator::Util).to receive(:query_tmux).
+      allow(Tmuxinator::Util).to receive(:run_to_files).
         with("tmux -L a list-sessions -F '\#{pid} #S'").
-        and_return(["12 web\n12  a b \n", nil, ""])
+        and_return(["12 web\n12  a b \n", "", nil])
 
       expect(described_class.server_sessions("tmux -L a")).
         to eq(["12", ["web", " a b "]])
     end
 
-    it "gives no ID without a server" do
-      allow(Tmuxinator::Util).to receive(:query_tmux).
-        and_return(["", nil, "no server running on /tmp/tmux-1000/a"])
+    it "warns and names the server when it is too old for the client" do
+      allow(Tmuxinator::Util).to receive(:run_to_files).
+        and_return(["", "server version is too old for client\n", nil])
+      message = format(Tmuxinator::Util::OLD_SERVER_MSG, "tmux -L a")
 
-      expect(described_class.server_sessions("tmux -L a")).to eq([nil, []])
+      expect do
+        expect(described_class.server_sessions("tmux -L a")).to eq([nil, []])
+      end.to output("#{message}\n").to_stderr
+    end
+
+    it "gives no ID without a server" do
+      allow(Tmuxinator::Util).to receive(:run_to_files).
+        and_return(["", "no server running on /tmp/tmux-1000/a", nil])
+
+      expect do
+        expect(described_class.server_sessions("tmux -L a")).to eq([nil, []])
+      end.not_to output.to_stderr_from_any_process
     end
   end
 

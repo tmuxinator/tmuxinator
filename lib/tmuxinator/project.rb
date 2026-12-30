@@ -115,8 +115,9 @@ module Tmuxinator
       def active
         own_server = on_own_server(Config.config_file_basenames)
         sessions = Config.active_sessions
-        named = Config.configs(active: true, stored_names: true) -
-                own_server.keys
+        named = Config.configs(
+          active: true, stored_names: true, own_server: own_server
+        ) - own_server.keys
         warn_skipped_erb(named)
         pairs = named.map do |config|
           name = plain_session_name(config)

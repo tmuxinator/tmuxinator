@@ -598,6 +598,23 @@ describe Tmuxinator::Project do
           end
         end
 
+        it "warns once for an old server and lists the other projects" do
+          allow(Tmuxinator::Config).to receive(:server_sessions).
+            with("tmux -L side").and_call_original
+          allow(Tmuxinator::Util).to receive(:run_to_files).
+            with("tmux -L side list-sessions -F '\#{pid} #S'").
+            and_return(["", "server version is too old for client\n", nil])
+          message = format(Tmuxinator::Util::OLD_SERVER_MSG, "tmux -L side")
+
+          expect do
+            projects = nil
+            expect { projects = described_class.active }.not_to raise_error
+            expect(projects).to eq(
+              [["conf", "conf"], ["web", "web"], ["renamed", "a_b"]]
+            )
+          end.to output("#{message}\n").to_stderr
+        end
+
         it "looks for each on the server it uses" do
           expect(described_class.active).to eq(
             [["conf", "conf"], ["web", "web"], ["renamed", "a_b"],
