@@ -354,6 +354,14 @@ module Tmuxinator
       blank?(root) ? nil : File.expand_path(root).shellescape
     end
 
+    # In append mode, name identifies the target session, not the project.
+    def root_error_name
+      return name unless append?
+
+      configured = yaml["project_name"] || yaml["name"]
+      blank?(configured) ? name : configured.to_s.shellescape
+    end
+
     def name
       name =
         if append?
