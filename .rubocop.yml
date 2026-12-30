@@ -1,7 +1,6 @@
 AllCops:
   Exclude:
   - "vendor/**/*"
-  - "db/schema.rb"
   DisplayCopNames: true
   StyleGuideCopsOnly: false
   TargetRubyVersion: 2.6

@@ -52,8 +52,7 @@ module Tmuxinator
     remove_command :tree, undefine: false if all_commands.key?("tree")
     map.delete_if { |_, command| command.to_s == "tree" }
 
-    package_name "tmuxinator" \
-      unless Gem::Version.create(Thor::VERSION) < Gem::Version.create("0.18")
+    package_name "tmuxinator"
 
     desc "commands", COMMANDS[:commands]
 
@@ -745,7 +744,7 @@ module Tmuxinator
     # - ::start has a different purpose from #start and hence a different
     # signature
     def self.bootstrap(args = [])
-      name = args[0] || nil
+      name = args[0]
       if args.empty? && Tmuxinator::Config.local?
         Tmuxinator::Cli.new.local
       elsif name && implicit_start?(name)

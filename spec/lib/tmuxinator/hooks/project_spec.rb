@@ -37,6 +37,11 @@ end
 describe Tmuxinator::Hooks::Project do
   let(:project) { FactoryBot.build(:project) }
 
+  it "keeps the hooks private to the project" do
+    expect { project.hook_on_project_start }.
+      to raise_error(NoMethodError, /private method/)
+  end
+
   describe "#hook_on_project_start" do
     it_should_behave_like "a project hook" do
       let(:hook_name) { "on_project_start" }

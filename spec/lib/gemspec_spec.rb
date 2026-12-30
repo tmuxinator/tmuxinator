@@ -12,6 +12,11 @@ describe "tmuxinator.gemspec" do
     expect(gemspec.description).not_to eq gemspec.summary
   end
 
+  it "lists the specs as test files" do
+    expect(gemspec.test_files).to include("spec/spec_helper.rb")
+    expect(gemspec.test_files).to all start_with("spec/")
+  end
+
   it "packages the license" do
     expect(gemspec.files).to include("LICENSE")
   end

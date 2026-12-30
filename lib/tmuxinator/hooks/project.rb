@@ -3,7 +3,7 @@
 module Tmuxinator
   module Hooks
     module Project
-      module_function
+      private
 
       # Commands specified in this hook run when "tmuxinator start project"
       # command is issued

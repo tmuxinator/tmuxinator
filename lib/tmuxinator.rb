@@ -8,7 +8,6 @@ require "securerandom"
 require "shellwords"
 require "tempfile"
 require "thor"
-require "thor/version"
 require "yaml"
 
 module Tmuxinator

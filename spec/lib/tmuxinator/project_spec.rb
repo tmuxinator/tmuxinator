@@ -1734,6 +1734,42 @@ describe Tmuxinator::Project do
       end
     end
 
+    context "with a deprecated option" do
+      let(:windows) { [{ "editor" => "vim" }] }
+
+      {
+        "rbenv" => :RBENVRVM_DEP_MSG,
+        "rvm" => :RBENVRVM_DEP_MSG,
+        "cli_args" => :CLIARGS_DEP_MSG,
+        "pre" => :PRE_DEP_MSG,
+        "post" => :POST_DEP_MSG
+      }.each do |option, message|
+        it "reports the deprecation of #{option}" do
+          deprecated = Tmuxinator::Project.new(
+            "name" => "t", option => "x", "windows" => windows
+          )
+
+          expect(deprecated.deprecations).to eq(
+            [Tmuxinator::Project.const_get(message)]
+          )
+        end
+
+        it "reports the deprecation of #{option} with wemux" do
+          deprecated = Tmuxinator::Project.new(
+            "name" => "t", option => "x", "windows" => windows,
+            "tmux_command" => "wemux"
+          )
+
+          expect(deprecated.deprecations).to eq(
+            [
+              Tmuxinator::Project.const_get(message),
+              Tmuxinator::Project::WEMUX_DEP_MSG
+            ]
+          )
+        end
+      end
+    end
+
     context "with tmux_command set to wemux" do
       it "reports the wemux deprecation" do
         expect(wemux_project.deprecations).to include(
