@@ -85,7 +85,9 @@ jobs:
           bundler-cache: true
 
       - name: Test generated scripts with tmux
-        run: bundle exec bash spec/real_tmux.sh
+        run: |
+          tmux -V
+          bundle exec bash spec/real_tmux.sh
 
   ruby-compatibility:
     needs: interface

@@ -2,9 +2,16 @@
 # Run from the repository root with bundle exec bash spec/real_tmux.sh.
 set -eu
 
+version=$(tmux -V)
+if [[ "$version" =~ ([0-9]+)\.([0-9]+) ]] && ((BASH_REMATCH[1] * 100 + BASH_REMATCH[2] < 206)); then
+  echo "This script needs tmux 2.6 or later for pane titles, found $version" >&2
+  exit 1
+fi
+
 unset TMUX TMUX_PANE XDG_CONFIG_HOME TMUXINATOR_CONFIG
 HOME=$(mktemp -d /tmp/tmuxinator.XXXXXXXX)
-export HOME TMUX_TMPDIR="$HOME" SHELL=/bin/bash HISTFILE=/dev/null
+# tmux 1.8 ignores TMUX_TMPDIR and puts its socket under TMPDIR.
+export HOME TMPDIR="$HOME" TMUX_TMPDIR="$HOME" SHELL=/bin/bash HISTFILE=/dev/null
 trap 'tmux kill-server 2>/dev/null || true; rm -rf "$HOME"' EXIT
 
 check() {
@@ -40,6 +47,7 @@ check "$(tmux show-options -wv -t demo:work synchronize-panes)" on
 
 ruby bin/tmuxinator start demo --no-attach
 check "$(pane_ids)" "$original"
+check "$(tmux list-windows -t demo -F '#W')" work
 check "$(cat "$HOME/events")" $'exit\nrestart\nexit'
 
 ruby bin/tmuxinator stop demo
@@ -54,3 +62,4 @@ ruby bin/tmuxinator start demo --no-attach
 tmux has-session -t demo
 ruby bin/tmuxinator stop-all -y
 check "$(tmux list-sessions -F '#S')" unrelated
+check "$(tail -n 1 "$HOME/events")" stop
