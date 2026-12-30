@@ -71,10 +71,17 @@ module Tmuxinator
         abort_with(format(OLD_SERVER_MSG, tmux))
       end
 
-      # To the descriptor that tmux itself would have written to
-      STDERR.write(errors) unless quiet # rubocop:disable Style/GlobalStdStream
+      write_tmux_errors(errors) unless quiet
       [output, status]
     end
+
+    def self.write_tmux_errors(errors)
+      # To the descriptor that tmux itself would have written to
+      STDERR.write(errors) # rubocop:disable Style/GlobalStdStream
+    rescue Errno::EPIPE
+      # No one can read the message when stderr is closed.
+    end
+    private_class_method :write_tmux_errors
 
     # Like read_tmux, for a question that tmuxinator can do without: it shows
     # nothing and never stops, and returns what is written to stderr too.

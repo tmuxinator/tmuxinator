@@ -130,6 +130,17 @@ describe Tmuxinator::Util do
   end
 
   describe ".read_tmux with stderr closed" do
+    it "returns the output and status when forwarding ordinary stderr fails" do
+      stderr = STDERR # rubocop:disable Style/GlobalStdStream
+      expect(stderr).to receive(:write).with("oops\n").and_raise(Errno::EPIPE)
+      command = "echo one; echo oops >&2; exit 3"
+
+      output, status = described_class.read_tmux(command)
+
+      expect(output).to eq("one\n")
+      expect(status.exitstatus).to eq(3)
+    end
+
     it "keeps the failure status when the server is too old" do
       allow(Kernel).to receive(:abort).and_raise(Errno::EPIPE)
       error = described_class::TOO_OLD_SERVER
