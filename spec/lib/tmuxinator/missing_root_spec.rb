@@ -15,6 +15,7 @@ describe "a project root that does not exist" do
     end
   end
   let(:hooks) { {} }
+  let(:options) { {} }
   let(:project) do
     Tmuxinator::Project.new(
       {
@@ -22,7 +23,8 @@ describe "a project root that does not exist" do
         "root" => root,
         "tmux_command" => tmux.shellescape,
         "windows" => [{ "editor" => "vim" }]
-      }.merge(hooks)
+      }.merge(hooks),
+      options
     )
   end
 
@@ -73,6 +75,36 @@ describe "a project root that does not exist" do
         expect(status.exitstatus).to eq 0
         expect(File).to exist(File.join(root, "ran"))
         expect(tmux_calls).to include "new-session"
+      end
+    end
+  end
+
+  describe "on start when appending to another session" do
+    let(:options) { { append: true } }
+    let(:hooks) { { "name" => "my project" } }
+
+    before do
+      allow_any_instance_of(Tmuxinator::Project).to receive_messages(
+        current_session_name: "other", tmux_has_session?: true
+      )
+    end
+
+    it "names the project whose root is missing" do
+      _, stderr, status = run(project.render)
+
+      expect(status.exitstatus).to eq 1
+      expect(stderr).to include "Project my project: cannot enter root #{root}"
+      expect(tmux_calls).not_to include "new-window"
+    end
+
+    context "without a configured name" do
+      let(:hooks) { { "name" => nil } }
+
+      it "falls back to the session name" do
+        _, stderr, status = run(project.render)
+
+        expect(status.exitstatus).to eq 1
+        expect(stderr).to include "Project other: cannot enter root #{root}"
       end
     end
   end

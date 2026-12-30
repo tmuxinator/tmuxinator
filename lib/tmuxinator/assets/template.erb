@@ -23,7 +23,7 @@ tmuxinator_cd_dir=$PWD
 <%- if root_required? && (append? || !tmux_has_session?(name)) -%>
 
 # on_project_start may create a root that was missing, so try it once more.
-[ "$tmuxinator_cd_status" = 0 ] || { [ "$PWD" != "$tmuxinator_cd_dir" ] && [ -d <%= root %> ]; } || cd <%= root %> || { printf 'Project %s: cannot enter root %s\n' <%= name %> <%= root %> >&2; exit 1; }
+[ "$tmuxinator_cd_status" = 0 ] || { [ "$PWD" != "$tmuxinator_cd_dir" ] && [ -d <%= root %> ]; } || cd <%= root %> || { printf 'Project %s: cannot enter root %s\n' <%= root_error_name %> <%= root %> >&2; exit 1; }
 <%- end -%>
 
 <%- if append? || !tmux_has_session?(name) -%>
