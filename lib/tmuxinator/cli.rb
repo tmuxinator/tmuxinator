@@ -649,7 +649,7 @@ module Tmuxinator
     no_commands do
       def delete_projects(*projects)
         missing = false
-        projects.each do |project|
+        projects.uniq.each do |project|
           if Tmuxinator::Config.exist?(name: project)
             config = Tmuxinator::Config.project(project)
 
@@ -661,8 +661,8 @@ module Tmuxinator
             missing = true
             begin
               say_error "#{project} does not exist!"
-            rescue Errno::EPIPE
-              # No one can read the message, but the other projects still count
+            rescue SystemCallError
+              # Continue deleting projects if writing the diagnostic fails.
             end
           end
         end
