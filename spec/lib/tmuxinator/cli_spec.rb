@@ -2325,35 +2325,71 @@ describe Tmuxinator::Cli do
   end
 
   describe "#implode" do
+    around do |example|
+      Dir.mktmpdir do |dir|
+        @xdg = "#{dir}/xdg"
+        @home = "#{dir}/home"
+        @custom = "#{dir}/custom[config]"
+        FileUtils.mkdir_p(["#{@xdg}/nested", @home, @custom])
+        example.run
+      end
+    end
+
     before do
       ARGV.replace(["implode"])
       allow($stdin).to receive_messages(gets: "y")
+      allow(FileUtils).to receive(:rm).and_call_original
+      allow(Tmuxinator::Config).to receive_messages(
+        environment?: false, environment: "", xdg: @xdg, home: @home
+      )
+      File.write("#{@xdg}/project.yml", "name: project")
+      File.write("#{@xdg}/nested/other.yaml", "name: other")
+      File.write("#{@xdg}/nested/notes.txt", "keep me")
+      File.write("#{@home}/old.yaml", "name: old")
+      File.write("#{@custom}/custom.yml", "name: custom")
     end
 
-    it "confirms deletion of all projects" do
-      expect($stdin).to receive(:gets).and_return("y")
-      capture_io { cli.start }
+    it "names the configuration directories when asking for confirmation" do
+      out, = capture_io { cli.start }
+
+      expect(out).to include(@xdg, @home)
     end
 
-    it "deletes the configuration directory(s)" do
-      allow(Tmuxinator::Config).to receive(:directories) \
-        { [Tmuxinator::Config.xdg, Tmuxinator::Config.home] }
-      expect(FileUtils).to receive(:remove_dir).once.
-        with(Tmuxinator::Config.xdg)
-      expect(FileUtils).to receive(:remove_dir).once.
-        with(Tmuxinator::Config.home)
-      expect(FileUtils).to receive(:remove_dir).never
+    it "removes project files but preserves unrelated files" do
       capture_io { cli.start }
+
+      expect(File).not_to exist("#{@xdg}/project.yml")
+      expect(File).not_to exist("#{@xdg}/nested/other.yaml")
+      expect(File.read("#{@xdg}/nested/notes.txt")).to eq("keep me")
+      expect(File).not_to exist(@home)
+    end
+
+    it "keeps projects when confirmation is declined" do
+      allow($stdin).to receive(:gets).and_return("n")
+      capture_io { cli.start }
+
+      expect(File).to exist("#{@xdg}/project.yml")
+      expect(File).to exist("#{@home}/old.yaml")
     end
 
     context "$TMUXINATOR_CONFIG specified" do
-      it "only deletes projects in that directory" do
+      before do
         allow(ENV).to receive(:[]).and_call_original
-        allow(ENV).to receive(:[]).with("TMUXINATOR_CONFIG").and_return "dir"
-        allow(File).to receive(:directory?).with("dir").and_return true
-        expect(FileUtils).to receive(:remove_dir).once.with("dir")
-        expect(FileUtils).to receive(:remove_dir).never
-        capture_io { cli.start }
+        allow(ENV).to receive(:[]).with("TMUXINATOR_CONFIG").and_return(@custom)
+        allow(Tmuxinator::Config).to receive(:environment?).and_call_original
+        allow(Tmuxinator::Config).to receive(:environment).and_call_original
+      end
+
+      it "only deletes projects in that directory" do
+        File.write("#{@custom}/notes.txt", "keep me")
+        out, = capture_io { cli.start }
+
+        expect(out).to include(@custom)
+        expect(out).not_to include(@xdg, @home)
+        expect(File).not_to exist("#{@custom}/custom.yml")
+        expect(File.read("#{@custom}/notes.txt")).to eq("keep me")
+        expect(File).to exist("#{@xdg}/project.yml")
+        expect(File).to exist("#{@home}/old.yaml")
       end
     end
   end

@@ -239,6 +239,13 @@ module Tmuxinator
         end
       end
 
+      # Sorted pathnames of all project files in 'directory' and its sub-folders
+      def project_files(directory)
+        Dir.glob("**/*.{yml,yaml}", base: directory).sort.
+          map { |path| "#{directory}/#{path}" }.
+          reject { |path| File.directory?(path) }
+      end
+
       def valid_project_config?(project_config)
         return false unless project_config
         unless exist?(path: project_config)
@@ -386,12 +393,6 @@ module Tmuxinator
           end
         end
         fallback
-      end
-
-      # Sorted pathnames of all project files in 'directory' and its sub-folders
-      def project_files(directory)
-        Dir.glob("#{directory}/**/*.{yml,yaml}").sort.
-          reject { |path| File.directory?(path) }
       end
 
       def relative_name(path, directory)

@@ -682,11 +682,30 @@ module Tmuxinator
         return
       end
 
-      if yes?("Are you sure you want to delete all tmuxinator configs?", :red)
-        Tmuxinator::Config.directories.each do |directory|
-          FileUtils.remove_dir(directory)
+      directories = Tmuxinator::Config.directories
+      if directories.empty?
+        say "No tmuxinator projects to delete."
+        return
+      end
+
+      locations = directories.map(&:inspect).join(", ")
+      question = "Delete all tmuxinator project files in #{locations}?"
+      return unless yes?(question, :red)
+
+      directories.each do |directory|
+        Tmuxinator::Config.project_files(directory).each do |path|
+          FileUtils.rm(path)
         end
-        say "Deleted all tmuxinator projects."
+        remove_empty_config_directory(directory)
+      end
+      say "Deleted all tmuxinator projects."
+    end
+
+    no_commands do
+      def remove_empty_config_directory(directory)
+        return if File.symlink?(directory) || File.identical?(directory, ".")
+
+        Dir.rmdir(directory) if Dir.empty?(directory)
       end
     end
 

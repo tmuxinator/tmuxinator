@@ -587,7 +587,8 @@ Remove a project. Aliased to `rm`
 tmuxinator delete [project]
 ```
 
-Remove all tmuxinator configs, aliases and scripts. Aliased to `i`
+Remove all tmuxinator project files (`.yml` and `.yaml`) from the listed
+configuration directories, leaving other files alone. Aliased to `i`
 ```
 tmuxinator implode
 ```
