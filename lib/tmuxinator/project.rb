@@ -714,6 +714,18 @@ module Tmuxinator
         "#{tmux_environment_options} #{window}"
     end
 
+    # A second try of "new-session", which the script runs when the first one
+    # fails. Reading the options starts a tmux server when none is running. It
+    # has no session, so it exits at once, and "new-session" can connect to it
+    # just before it is gone ("server exited unexpectedly"). Once that try has
+    # failed, the server is gone and the second try starts a new one. The braces
+    # keep a compound tmux_command, such as "true && tmux", in the second try.
+    def tmux_new_session_retry
+      return if append?
+
+      " || { #{tmux_new_session_command}#{tmux_new_session_size}; }"
+    end
+
     # What follows "new-session" in the script. The session may have appeared
     # since it was looked for, as the hooks can take a while, and the commands
     # after this one would replace its windows.

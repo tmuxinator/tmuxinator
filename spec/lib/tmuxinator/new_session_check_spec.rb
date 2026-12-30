@@ -45,6 +45,6 @@ describe "a failing new-session" do
     expect(stderr).to include Tmuxinator::Project::NEW_SESSION_FAILED
     expect(stdout).not_to include "exit hook"
     expect(File.readlines(log).map { |line| line.split.first }).
-      to eq ["start-server", "new-session"]
+      to eq ["new-session", "new-session"]
   end
 end

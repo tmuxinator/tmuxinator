@@ -5,8 +5,6 @@
   # Clear rbenv variables before starting tmux
   unset RBENV_VERSION
   unset RBENV_DIR
-
-  <%= tmux %> start-server;
 <%- end -%>
 
 cd <%= root || "." %>
@@ -39,7 +37,7 @@ tmuxinator_cd_dir=$PWD
   <%= tmux_append_check %>
 
   <%- end -%>
-  <%= tmux_new_session_command %><%= tmux_new_session_size %><%= tmux_new_session_check %>
+  <%= tmux_new_session_command %><%= tmux_new_session_size %><%= tmux_new_session_retry %><%= tmux_new_session_check %>
 
   <% if tmux_version < 1.7 %>
   # Set the default path for versions prior to 1.7
