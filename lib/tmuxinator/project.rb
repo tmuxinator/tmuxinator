@@ -180,12 +180,15 @@ module Tmuxinator
         end
       end
 
+      # Returns true if any project was skipped because it could not load.
       def stop_all(configs = active.map(&:first))
-        configs.
-          map { |config| loaded_project(config) }.
+        projects = configs.map { |config| loaded_project(config) }
+        skipped = projects.any?(&:nil?)
+        projects.
           compact.
           sort_by { |project| current?(project) ? 1 : 0 }.
           each { |project| Kernel.system(project.kill) }
+        skipped
       end
 
       private
