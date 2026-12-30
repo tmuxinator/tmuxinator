@@ -177,6 +177,117 @@ describe "a project root that does not exist" do
   describe "on start of a running session" do
     before { allow(project).to receive(:tmux_has_session?).and_return(true) }
 
+    context "with an on_project_restart hook" do
+      let(:hooks) { { "on_project_restart" => "touch restarted" } }
+
+      it "skips the hook without losing the existing session" do
+        _, stderr, status = run(project.render)
+
+        expect(status.exitstatus).to eq 0
+        expect(stderr).to include "on_project_restart did not run"
+        expect(File).not_to exist(File.join(dir, "restarted"))
+        expect(tmux_calls).to include "-u"
+      end
+
+      context "when on_project_start creates the root" do
+        let(:hooks) do
+          super().merge("on_project_start" => "mkdir #{root.shellescape}")
+        end
+
+        it "retries the root before running on_project_restart" do
+          _, stderr, status = run(project.render)
+
+          expect(status.exitstatus).to eq 0
+          expect(stderr).not_to include "on_project_restart did not run"
+          expect(File).to exist(File.join(root, "restarted"))
+          expect(File).not_to exist(File.join(dir, "restarted"))
+        end
+      end
+    end
+
+    context "when the root exists and the start hook sets errexit" do
+      before { Dir.mkdir(root) }
+
+      let(:hooks) do
+        {
+          "on_project_start" => "set -e",
+          "on_project_restart" => "echo restart",
+          "on_project_exit" => "echo exit"
+        }
+      end
+
+      context "when the start hook ends in a short-circuited AND list" do
+        let(:hooks) do
+          super().merge("on_project_start" => "set -e\nfalse && echo loaded")
+        end
+
+        it "still runs the restart hook, attaches and runs the exit hook" do
+          stdout, _, status = run(project.render)
+
+          expect(status.exitstatus).to eq 0
+          expect(stdout).to eq "restart\nexit\n"
+          expect(tmux_calls).to include "-u"
+        end
+      end
+
+      context "when the restart hook ends in a short-circuited AND list" do
+        let(:hooks) do
+          super().merge("on_project_restart" => "false && echo loaded")
+        end
+
+        it "still attaches and runs the exit hook" do
+          stdout, _, status = run(project.render)
+
+          expect(status.exitstatus).to eq 0
+          expect(stdout).to eq "exit\n"
+          expect(tmux_calls).to include "-u"
+        end
+      end
+    end
+
+    context "when the root exists and attach is disabled" do
+      before { Dir.mkdir(root) }
+
+      let(:hooks) { { "attach" => false, "on_project_restart" => "false" } }
+
+      it "returns the failing restart hook's status" do
+        expect(run(project.render).last.exitstatus).to eq 1
+      end
+
+      context "with an exit hook" do
+        let(:hooks) { super().merge("on_project_exit" => "echo $?") }
+
+        it "passes the restart hook's status to on_project_exit" do
+          expect(run(project.render).first).to eq "1\n"
+        end
+      end
+
+      context "when the start hook fails" do
+        let(:hooks) do
+          super().merge(
+            "on_project_start" => "false", "on_project_restart" => "echo $?"
+          )
+        end
+
+        it "preserves the status seen by on_project_restart" do
+          expect(run(project.render).first).to eq "1\n"
+        end
+      end
+    end
+
+    context "when the start hook creates the root and changes directory" do
+      let(:hooks) do
+        {
+          "on_project_start" => "mkdir #{root.shellescape} && cd /",
+          "on_project_restart" => "pwd"
+        }
+      end
+
+      it "keeps the start hook's working directory" do
+        expect(run(project.render).first).to eq "/\n"
+      end
+    end
+
     it "still attaches" do
       status = run(project.render).last
 
