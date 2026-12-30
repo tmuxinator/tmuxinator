@@ -40,7 +40,7 @@ describe "a tmux server older than the client" do
       File.write(File.join(dir, "old.yml"), YAML.dump(yaml.merge(settings)))
     end
 
-    def tmuxinator(*args)
+    def tmuxinator_command(*args)
       env = {
         "PATH" => "#{dir}:#{ENV['PATH']}",
         "HOME" => dir,
@@ -49,7 +49,11 @@ describe "a tmux server older than the client" do
         "EDITOR" => "true",
       }
       bin = File.expand_path("../../../bin/tmuxinator", __dir__)
-      Open3.capture3(env, RbConfig.ruby, bin, *args, chdir: dir)
+      [env, RbConfig.ruby, bin, *args]
+    end
+
+    def tmuxinator(*args)
+      Open3.capture3(*tmuxinator_command(*args), chdir: dir)
     end
 
     def message(command)
@@ -110,6 +114,18 @@ describe "a tmux server older than the client" do
           _stdout, stderr, status = tmuxinator(*args)
 
           expect(stderr).to eq(message("tmux"))
+          expect(status.exitstatus).to eq(1)
+        end
+      end
+
+      [["list", "--active"], ["stop-all", "-y"]].each do |args|
+        it "exits with 1 for `#{args.join(' ')}` when stderr is closed" do
+          project_file
+
+          _, status = Open3.capture2(
+            *tmuxinator_command(*args), chdir: dir, err: :close
+          )
+
           expect(status.exitstatus).to eq(1)
         end
       end

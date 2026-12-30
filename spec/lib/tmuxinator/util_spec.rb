@@ -129,6 +129,16 @@ describe Tmuxinator::Util do
     end
   end
 
+  describe ".read_tmux with stderr closed" do
+    it "keeps the failure status when the server is too old" do
+      allow(Kernel).to receive(:abort).and_raise(Errno::EPIPE)
+      error = described_class::TOO_OLD_SERVER
+
+      expect { described_class.read_tmux("echo '#{error}' >&2") }.
+        to raise_error(SystemExit) { |e| expect(e.status).to eq 1 }
+    end
+  end
+
   describe ".exit!" do
     let(:util) { Object.new.extend(described_class) }
 
