@@ -100,6 +100,11 @@ module Tmuxinator
       end
     end
 
+    # A relative window root is inside the project root
+    def own_root?
+      _yaml_root.to_s.start_with?("/", "~")
+    end
+
     def root?
       !root.nil?
     end

@@ -8,9 +8,15 @@
   tmux -L interface start-server;
 
 cd /workspace/basic
+tmuxinator_cd_status=$?
 
 # Run on_project_start command.
+tmuxinator_cd_dir=$PWD
+(exit $tmuxinator_cd_status)
 
+
+# on_project_start may create a root that was missing, so try it once more.
+[ "$tmuxinator_cd_status" = 0 ] || { [ "$PWD" != "$tmuxinator_cd_dir" ] && [ -d /workspace/basic ]; } || cd /workspace/basic || { printf 'Project %s: cannot enter root %s\n' basic /workspace/basic >&2; exit 1; }
 
 
   # Run pre command.
