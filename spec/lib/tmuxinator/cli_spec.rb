@@ -1256,6 +1256,38 @@ describe Tmuxinator::Cli do
         expect(File.read(nested)).to eq("name: nested\n")
       end
     end
+
+    context "with TMUXINATOR_CONFIG set" do
+      let(:custom) { "#{File.dirname(@xdg)}/custom" }
+
+      before do
+        FileUtils.mkdir_p("#{custom}/team")
+        allow(Tmuxinator::Config).to receive_messages(
+          environment?: true, environment: custom
+        )
+      end
+
+      [%w[new web], %w[copy x web]].each do |args|
+        it "makes `#{args.first}` create web, leaving unlisted web.yml" do
+          path = "#{custom}/web.yml"
+          unlisted = "#{@xdg}/web.yml"
+          File.write(unlisted, "name: unlisted\n")
+          File.write("#{custom}/team/web.yml", "name: nested\n")
+          File.write("#{custom}/x.yml", "name: x\n")
+          allow(FileUtils).to receive(:copy_file).and_call_original
+          expect($stdin).not_to receive(:gets)
+          expect(Kernel).to receive(:system).
+            with("/bin/sh", "-c", '$EDITOR "$1"', "sh", path).and_return(true)
+
+          ARGV.replace(args)
+          capture_io { cli.start }
+
+          expect(File).to exist(path)
+          expect(File.read(unlisted)).to eq("name: unlisted\n")
+          expect(Tmuxinator::Config.project("web")).to eq(path)
+        end
+      end
+    end
   end
 
   describe "opening a project file with $EDITOR" do

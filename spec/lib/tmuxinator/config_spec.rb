@@ -575,7 +575,7 @@ describe Tmuxinator::Config, :in_tmpdir do
         expect(described_class.configs).to eq(["team/web"])
         expect(described_class.project("web")).to eq "#{custom}/team/web.yml"
         expect(described_class.project("web", exact: true)).
-          to eq "#{@xdg}/web.yml"
+          to eq "#{custom}/web.yml"
       end
 
       it "still prefers exact names within the remaining folders" do
