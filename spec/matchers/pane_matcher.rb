@@ -16,9 +16,10 @@ RSpec::Matchers.define :a_pane do
   failure_message do |actual|
     return "Expected #{actual} to be a Tmuxinator::Pane" unless is_pane
 
-    msg = "Actual pane does not match expected"
+    msg = +"Actual pane does not match expected"
     msg << "\n  Expected #{@commands} but has #{actual.commands}" if @commands
     msg << "\n  Expected pane to have #{@expected_attrs}" if @expected_attrs
+    msg
   end
 
   chain :with do |attrs|

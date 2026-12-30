@@ -239,10 +239,10 @@ describe Tmuxinator::Cli do
     end
 
     def run(*argv)
-      capture_io { cli.bootstrap(argv) }
-    rescue SystemExit
-      # Left alone, it would end rspec early and report no failure
-      raise "tmuxinator exited unexpectedly for #{argv}"
+      output = nil
+      # Left alone, an exit would end rspec early and report no failure
+      expect { output = capture_io { cli.bootstrap(argv) } }.not_to raise_error
+      output
     end
 
     # The error that the command exits with, having run nothing
@@ -1941,13 +1941,6 @@ describe Tmuxinator::Cli do
 
   describe "#debug" do
     context "named project" do
-      let(:project_with_force_attach) do
-        FactoryBot.build(:project_with_force_attach)
-      end
-      let(:project_with_force_detach) do
-        FactoryBot.build(:project_with_force_detach)
-      end
-
       before do
         allow(Tmuxinator::Config).to receive_messages(validate: project)
         expect(project).to receive(:render)

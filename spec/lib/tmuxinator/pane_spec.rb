@@ -33,6 +33,10 @@ describe Tmuxinator::Pane do
 
   it { expect(subject.tmux_window_and_pane_target).to eql "foo:0.1" }
 
+  it "takes its name from the project" do
+    expect(subject.name).to eq "foo"
+  end
+
   describe "#tmux_main_command" do
     it "sends YAML scalars as text" do
       expect(subject.tmux_main_command(true)).to eq(
