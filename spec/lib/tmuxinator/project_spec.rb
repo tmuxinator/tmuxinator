@@ -1267,6 +1267,15 @@ describe Tmuxinator::Project do
       end
     end
 
+    it "skips false pre_window and pre_tab commands" do
+      project.yaml.delete("pre_window")
+
+      ["pre_tab", "pre_window"].each do |key|
+        project.yaml[key] = false
+        expect(project.windows.first.tmux_pre_window_command).to be_nil
+      end
+    end
+
     it "rejects a mapping and tells the user to quote the command" do
       ["pre_window", "pre_tab"].each do |key|
         project.yaml[key] = { "a" => "b" }
