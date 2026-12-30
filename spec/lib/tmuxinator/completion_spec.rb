@@ -47,8 +47,8 @@ describe "Bash completion" do
   # would pass on for each candidate. As readline does, a candidate replaces
   # what follows an open quote, which is then closed. A word that mixes quotes
   # is replaced only in part, which this does not model: nothing may be offered
-  # for one.
-  def complete(*words, setup: "")
+  # for one. With readline_word, the replies cover only the text to insert.
+  def complete(*words, setup: "", readline_word: nil)
     code = <<-'BASH'
       tmuxinator() {
         case "$1" in
@@ -63,15 +63,24 @@ describe "Bash completion" do
       source "$SCRIPT"
       COMP_WORDS=(tmuxinator "$@")
       COMP_CWORD=$#
-      _tmuxinator
+      if [[ ${READLINE_WORD+x} ]]; then
+        _tmuxinator tmuxinator "$READLINE_WORD" "${COMP_WORDS[COMP_CWORD-1]}"
+      else
+        _tmuxinator
+      fi
       last=${COMP_WORDS[COMP_CWORD]}
       case $last in [\"\']*) quote=${last:0:1} ;; *) quote= ;; esac
       for reply in ${COMPREPLY[@]+"${COMPREPLY[@]}"}; do
         eval "printf '%s\n' $quote$reply$quote"
       done
     BASH
+    env = {
+      "PROJECTS" => projects.join("\n"),
+      "SCRIPT" => script,
+      "READLINE_WORD" => readline_word
+    }
     output, status = Open3.capture2(
-      { "PROJECTS" => projects.join("\n"), "SCRIPT" => script },
+      env,
       "bash", "--norc", "--noprofile", "-c", "#{setup}\n#{code}", "bash", *words
     )
     expect(status).to be_success
@@ -92,6 +101,42 @@ describe "Bash completion" do
       expect(complete(command, "plain", "pl")).to eq(["plain"])
     end
     expect(complete("start", "plain", "pl")).to eq([])
+  end
+
+  context "with project names that contain a colon" do
+    let(:projects) { ["web:prod", "my app:prod"] }
+
+    it "offers the part after a colon in the first project name after start" do
+      expect(complete("start", "web:", readline_word: "")).to eq(["prod"])
+      expect(complete("start", "web:p", readline_word: "p", setup: "set -eu")).
+        to eq(["prod"])
+      expect(complete("start", '"web:p', readline_word: "web:p")).
+        to eq(["web:prod"])
+      expect(complete("start", "web:p", readline_word: "web:p")).
+        to eq(["web:prod"])
+    end
+
+    it "offers the part after a colon in the first word" do
+      expect(complete("web:", readline_word: "")).to eq(["prod"])
+    end
+
+    it "offers the part after a colon in a name with a space" do
+      expect(complete("start", 'my\ app:p', readline_word: "p")).to eq(["prod"])
+    end
+  end
+
+  context "with a redirection after delete" do
+    let(:projects) { ["alpha"] }
+
+    it "leaves redirection targets to file completion" do
+      ["delete", "rm", "d"].each do |command|
+        [">", ">>", "<", ">|", "&>"].each do |operator|
+          expect(complete(command, operator, "al", readline_word: "al")).
+            to eq([])
+        end
+        expect(complete(command, "2", ">", "al", readline_word: "al")).to eq([])
+      end
+    end
   end
 
   def read_bash_prompt(output)
