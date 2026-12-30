@@ -23,7 +23,7 @@ tmuxinator_cd_dir=$PWD
   # Run on_project_first_start command.
   
 
-  tmux -L interface new-session -d -s pane-titles -n editor || tmux -L interface new-session -d -s pane-titles -n editor || { echo Could\ not\ create\ the\ tmux\ session.\ No\ windows\ were\ changed. >&2; exit 1; }
+  tmux -L interface new-session -d -s pane-titles -n editor || { tmux -L interface new-session -d -s pane-titles -n editor; } || { echo Could\ not\ create\ the\ tmux\ session.\ No\ windows\ were\ changed. >&2; exit 1; }
 
   # Set the default path for versions prior to 1.7
   tmux -L interface set-option -t pane-titles default-path /workspace/pane-titles 1>/dev/null

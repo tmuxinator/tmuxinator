@@ -23,7 +23,7 @@ tmuxinator_cd_dir=$PWD
   # Run on_project_first_start command.
   
 
-  tmux -L interface new-session -d -s basic -n editor || tmux -L interface new-session -d -s basic -n editor || { echo Could\ not\ create\ the\ tmux\ session.\ No\ windows\ were\ changed. >&2; exit 1; }
+  tmux -L interface new-session -d -s basic -n editor || { tmux -L interface new-session -d -s basic -n editor; } || { echo Could\ not\ create\ the\ tmux\ session.\ No\ windows\ were\ changed. >&2; exit 1; }
 
 
 

@@ -24,13 +24,14 @@ describe "a new-session that loses its server" do
       File.chmod(0o755, path)
     end
   end
+  let(:tmux_command) { tmux.shellescape }
   let(:winsize) { nil }
   let(:options) { {} }
   let(:project) do
     Tmuxinator::Project.new(
       {
         "name" => "first",
-        "tmux_command" => tmux.shellescape,
+        "tmux_command" => tmux_command,
         "attach" => false,
         "on_project_exit" => "echo exit hook",
         "windows" => [{ "editor" => "vim" }, { "server" => "rails s" }]
@@ -96,6 +97,30 @@ describe "a new-session that loses its server" do
 
       expect(logged.first(2)).
         to eq ["new-session -d -s first -n editor -x 200 -y 49"] * 2
+    end
+  end
+
+  ["true && ", "umask 077; "].each do |prefix|
+    context "with a tmux_command that starts with #{prefix.inspect}" do
+      let(:tmux_command) { "#{prefix}#{tmux.shellescape}" }
+
+      it "tries again after a failure" do
+        _, _, status = run_script
+
+        expect(status.exitstatus).to eq 0
+        expect(logged.map { |line| line.split.first }.first(3)).
+          to eq %w[new-session new-session new-window]
+      end
+
+      it "creates the session once when the first try works" do
+        FileUtils.touch(File.join(dir, "tried"))
+        _, stderr, status = run_script
+
+        expect(status.exitstatus).to eq 0
+        expect(stderr).to be_empty
+        expect(logged.map { |line| line.split.first }.first(2)).
+          to eq %w[new-session new-window]
+      end
     end
   end
 

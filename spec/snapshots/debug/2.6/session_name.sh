@@ -17,7 +17,7 @@ cd .
   # Run on_project_first_start command.
   
 
-  tmux new-session -d -s home_arpa_lab -n main || tmux new-session -d -s home_arpa_lab -n main || { echo Could\ not\ create\ the\ tmux\ session.\ No\ windows\ were\ changed. >&2; exit 1; }
+  tmux new-session -d -s home_arpa_lab -n main || { tmux new-session -d -s home_arpa_lab -n main; } || { echo Could\ not\ create\ the\ tmux\ session.\ No\ windows\ were\ changed. >&2; exit 1; }
 
 
 
