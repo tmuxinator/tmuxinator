@@ -576,6 +576,17 @@ describe "the tmux version of a project with a tmux_command" do
       )
     end
 
+    %w[1.8 3.8b 3.9 3.10 master].each do |version|
+      it "accepts tmux #{version} without a warning" do
+        fake_tmux("other", "tmux #{version}")
+
+        stdout, _stderr, status = tmuxinator("stop", "sample")
+
+        expect(stdout).not_to include("WARNING")
+        expect(status).to be_success
+      end
+    end
+
     [["start", "sample"], ["stop", "sample"], ["local"]].each do |args|
       context "of `#{args.first}`" do
         it "is not shown for a supported tmux_command" do
