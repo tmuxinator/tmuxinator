@@ -128,21 +128,12 @@ module Tmuxinator
         local_project
       end
 
-      # Prefer a name shown by 'list' in any folder. A short name is only
-      # a fallback for looking up a project, never for choosing where to write.
+      # A short name in TMUXINATOR_CONFIG takes precedence over even an
+      # exact name in a folder that 'list' does not show.
       def global_project(name, exact: false)
-        fallback = nil
-        [environment, xdg, home].each do |directory|
-          next if String(directory).empty?
-
-          project_files(directory).each do |path|
-            return path if relative_name(path, directory) == name
-            next if exact || fallback
-
-            fallback = path if File.basename(path, ".*") == name
-          end
-        end
-        fallback
+        listed = directories
+        project_in(listed, name, exact: exact) ||
+          project_in([xdg, home] - listed, name, exact: exact)
       end
 
       def local_project
@@ -363,6 +354,21 @@ module Tmuxinator
 
       def asset_path(asset)
         "#{File.dirname(__FILE__)}/assets/#{asset}"
+      end
+
+      # Prefer an exact match across these folders. For a lookup, keep the
+      # first matching file name as a fallback. New and copy need exact names.
+      def project_in(folders, name, exact:)
+        fallback = nil
+        folders.each do |directory|
+          project_files(directory).each do |path|
+            return path if relative_name(path, directory) == name
+            next if exact || fallback
+
+            fallback = path if File.basename(path, ".*") == name
+          end
+        end
+        fallback
       end
 
       # Sorted pathnames of all project files in 'directory' and its sub-folders

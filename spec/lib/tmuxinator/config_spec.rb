@@ -558,6 +558,30 @@ describe Tmuxinator::Config, :in_tmpdir do
       expect(described_class.project("web")).to eq "#{@home}/web.yml"
     end
 
+    context "with TMUXINATOR_CONFIG set" do
+      let(:custom) { "#{File.dirname(@xdg)}/custom" }
+
+      before do
+        FileUtils.mkdir_p("#{custom}/team")
+        allow(described_class).to receive_messages(
+          environment?: true, environment: custom
+        )
+      end
+
+      it "prefers a listed project's short name to an unlisted exact name" do
+        FileUtils.touch(["#{custom}/team/web.yml", "#{@xdg}/web.yml"])
+        expect(described_class.configs).to eq(["team/web"])
+        expect(described_class.project("web")).to eq "#{custom}/team/web.yml"
+        expect(described_class.project("web", exact: true)).
+          to eq "#{@xdg}/web.yml"
+      end
+
+      it "still prefers exact names within the remaining folders" do
+        FileUtils.touch("#{@home}/web.yml")
+        expect(described_class.project("web")).to eq "#{@home}/web.yml"
+      end
+    end
+
     it "finds every listed project by its name" do
       files = described_class.configs.map do |name|
         described_class.project(name)
