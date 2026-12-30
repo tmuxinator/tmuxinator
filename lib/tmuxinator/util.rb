@@ -68,7 +68,7 @@ module Tmuxinator
     def self.read_tmux(*command, tmux: "tmux", quiet: false)
       output, errors, status = run_to_files(*command)
       if errors.include?(TOO_OLD_SERVER)
-        Kernel.abort(format(OLD_SERVER_MSG, tmux))
+        abort_with(format(OLD_SERVER_MSG, tmux))
       end
 
       # To the descriptor that tmux itself would have written to
@@ -108,11 +108,16 @@ module Tmuxinator
     end
     private_class_method :run_to_files
 
-    def exit!(msg)
+    # Prints the message to stderr and ends with a failure, also when stderr is
+    # closed: Thor would report the EPIPE as a success
+    def self.abort_with(msg)
       Kernel.abort(msg)
     rescue Errno::EPIPE
-      # Thor would report this as a success
       Kernel.exit(1)
+    end
+
+    def exit!(msg)
+      Util.abort_with(msg)
     end
 
     def yes_no(condition)
