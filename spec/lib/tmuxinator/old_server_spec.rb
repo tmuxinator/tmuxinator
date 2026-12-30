@@ -29,9 +29,8 @@ describe "a tmux server older than the client" do
   end
 
   context "when the client cannot read from it" do
-    let(:failure) do
-      "echo 'server version is too old for client' >&2; exit 1"
-    end
+    let(:error) { "server version is too old for client" }
+    let(:failure) { "echo '#{error}' >&2; exit 1" }
     let(:version) { "3.4" }
 
     before { fake_tmux(failure, version: version) }
@@ -57,14 +56,16 @@ describe "a tmux server older than the client" do
       "#{format(Tmuxinator::Util::OLD_SERVER_MSG, command)}\n"
     end
 
-    [
+    commands = [
       ["start", "old"],
       ["debug", "old"],
       ["stop", "old"],
       ["stop-all"],
       ["list", "--active"],
       ["new", "copied", "session"],
-    ].each do |args|
+    ]
+
+    commands.each do |args|
       it "stops `#{args.join(' ')}` with one line" do
         project_file
 
@@ -83,41 +84,65 @@ describe "a tmux server older than the client" do
       expect(stderr).to eq(message("tmux -L my\\ sock"))
     end
 
-    it "runs a tmux command that needs a shell, to read its version too" do
-      other = fake_tmux(failure, version: "3.8a", name: "other")
+    it "names a tmux command that needs a shell" do
+      fake_tmux("exit 1")
+      other = fake_tmux(failure, name: "other")
       project_file("tmux_command" => "command #{other}")
 
-      _stdout, stderr, status = tmuxinator("debug", "old")
+      _stdout, stderr, status = tmuxinator("stop", "old")
 
-      expect(stderr).not_to include("kill-server")
-      expect(status.exitstatus).to eq(0)
+      expect(stderr).to eq(message("command #{other}"))
+      expect(status.exitstatus).to eq(1)
     end
 
-    it "asks the project's tmux command for the client version" do
-      fake_tmux(failure, version: "3.8a")
-      other = fake_tmux(failure, version: "3.4", name: "other")
-      project_file("tmux_command" => other)
+    # 3.1c and earlier, and 3.6 and later, can exit with 0 and print nothing,
+    # just like a server without the session
+    context "with a client that does not hang and exits with 0" do
+      let(:failure) { "echo '#{error}' >&2; exit 0" }
+      let(:version) { "3.8a" }
+      let(:hook_runs) { File.join(dir, "hook-runs") }
+      let(:hook) { "echo ran >> #{hook_runs.shellescape}" }
 
-      _stdout, stderr, = tmuxinator("stop", "old")
-
-      expect(stderr).to eq(message(other))
-    end
-
-    # 3.1c and earlier, and 3.6 and later, work with it in part
-    ["3.1c", "3.8a"].each do |client|
-      context "with a #{client} client, which does not hang" do
-        let(:version) { client }
-
-        it "carries on, showing what tmux says" do
+      commands.each do |args|
+        it "stops `#{args.join(' ')}` with one line" do
           project_file
 
-          stdout, stderr, status = tmuxinator("debug", "old")
+          _stdout, stderr, status = tmuxinator(*args)
 
-          expect(stdout).to include("new-session")
-          expect(stderr).to include("server version is too old for client")
-          expect(stderr).not_to include("kill-server")
-          expect(status.exitstatus).to eq(0)
+          expect(stderr).to eq(message("tmux"))
+          expect(status.exitstatus).to eq(1)
         end
+      end
+
+      it "leaves a project file alone with `new --force`" do
+        project_file
+        path = File.join(dir, "old.yml")
+
+        expect { tmuxinator("new", "old", "session", "--force") }.
+          not_to(change { File.binread(path) })
+      end
+
+      it "writes no new project file" do
+        tmuxinator("new", "copied", "session")
+
+        expect(Dir.children(dir)).not_to include("copied.yml")
+      end
+
+      it "does not run the first start hook" do
+        project_file("on_project_first_start" => hook)
+
+        tmuxinator("start", "old", "--no-attach")
+
+        expect(File.exist?(hook_runs)).to be false
+      end
+
+      it "runs the hook when tmux says nothing, as there is no session" do
+        fake_tmux("exit 0", version: version)
+        project_file("on_project_first_start" => hook)
+
+        tmuxinator("start", "old", "--no-attach")
+
+        expect(File.read(hook_runs)).to eq("ran\n")
       end
     end
   end

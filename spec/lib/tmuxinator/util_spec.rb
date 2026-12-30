@@ -122,39 +122,17 @@ describe Tmuxinator::Util do
     context "when tmux says that the server is too old" do
       let(:error) { "server version is too old for client" }
 
-      # A tmux command that answers "-V" with +version+
-      def read_old_server(version)
-        read("echo '#{error}' >&2", tmux: "echo '#{version}' #", quiet: true)
-      end
-
-      [
-        "tmux 3.2", "tmux 3.2a", "tmux 3.4", "tmux 3.5a", "tmux next-3.5",
-        "tmux openbsd-7.6", ""
-      ].each do |version|
-        it "stops when the client is #{version.inspect}" do
-          message = format(described_class::OLD_SERVER_MSG,
-                           "echo '#{version}' #")
+      [0, 1].each do |code|
+        it "stops when tmux exits with #{code}" do
+          message = format(described_class::OLD_SERVER_MSG, "tmux -L a")
 
           expect do
-            expect { read_old_server(version) }.to raise_error(SystemExit)
+            expect do
+              read("echo '#{error}' >&2; exit #{code}",
+                   tmux: "tmux -L a", quiet: true)
+            end.to raise_error(SystemExit)
           end.to output("#{message}\n").to_stderr
         end
-      end
-
-      [
-        "tmux 2.9a", "tmux 3.1c", "tmux 3.6", "tmux 3.8a", "tmux next-3.6",
-        "tmux master"
-      ].each do |version|
-        it "carries on when the client is #{version.inspect}" do
-          expect { read_old_server(version) }.
-            not_to output.to_stderr_from_any_process
-        end
-      end
-
-      it "still passes the message on" do
-        expect do
-          read("echo '#{error}' >&2", tmux: "echo 'tmux 3.8a' #")
-        end.to output("#{error}\n").to_stderr_from_any_process
       end
     end
   end
