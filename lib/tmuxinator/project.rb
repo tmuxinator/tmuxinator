@@ -90,6 +90,11 @@ module Tmuxinator
           raise "Failed to parse config file: #{e.message}"
         end
 
+        unless yaml.is_a?(Hash)
+          raise "#{path}: the project file must be a mapping, " \
+                "such as `name: my-project`"
+        end
+
         new(yaml, options)
       end
 
@@ -269,7 +274,8 @@ module Tmuxinator
       end
     end
 
-    def validate!
+    def validate!(path = "Your project file")
+      validate_windows(path)
       raise "Your project file should include some windows." \
         unless windows?
       raise "Your project file didn't specify a 'project_name'" \
@@ -792,6 +798,20 @@ module Tmuxinator
     end
 
     private
+
+    def validate_windows(path)
+      key = yaml["tabs"] ? "tabs" : "windows"
+      windows = yaml[key]
+      return unless windows
+      raise "#{path}: `#{key}` must be a list" unless windows.is_a?(Array)
+
+      windows.each_with_index do |window, index|
+        next if window.is_a?(Hash)
+
+        raise "#{path}: entry #{index + 1} of `#{key}` must be a mapping, " \
+              "such as `- editor: vim`"
+      end
+    end
 
     def tmux_environment_options
       environment = yaml["environment"]

@@ -279,7 +279,7 @@ module Tmuxinator
           raise "Project #{name} doesn't exist."
         end
 
-        project.validate!
+        project.validate!(project_file)
       end
 
       # Deprecated methods: ignore the 1st, use the 2nd

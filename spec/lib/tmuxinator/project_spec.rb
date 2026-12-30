@@ -283,6 +283,86 @@ describe Tmuxinator::Project do
     end
   end
 
+  describe ".load with an invalid project file" do
+    def with_project_file(content)
+      Tempfile.create(["project", ".yml"]) do |file|
+        file.write(content)
+        file.close
+        yield file.path
+      end
+    end
+
+    {
+      "an empty file" => "",
+      "a plain string" => "vim\n",
+      "a list document" => "- editor: vim\n",
+    }.each do |description, content|
+      it "rejects #{description}" do
+        with_project_file(content) do |path|
+          expect { described_class.load(path) }.to raise_error(
+            RuntimeError,
+            "#{path}: the project file must be a mapping, " \
+            "such as `name: my-project`"
+          )
+        end
+      end
+    end
+
+    {
+      "windows as a string" => [
+        "name: sample\nwindows: vim\n",
+        "`windows` must be a list",
+      ],
+      "windows as a mapping" => [
+        "name: sample\nwindows:\n  editor: vim\n",
+        "`windows` must be a list",
+      ],
+      "tabs as a string" => [
+        "name: sample\ntabs: vim\n",
+        "`tabs` must be a list",
+      ],
+      "a string entry in windows" => [
+        "name: sample\nwindows:\n  - editor: vim\n  - vim\n",
+        "entry 2 of `windows` must be a mapping, such as `- editor: vim`",
+      ],
+      "an empty entry in windows" => [
+        "name: sample\nwindows:\n  - editor: vim\n  -\n",
+        "entry 2 of `windows` must be a mapping, such as `- editor: vim`",
+      ],
+      "a string entry in tabs" => [
+        "name: sample\ntabs:\n  - editor: vim\n  - vim\n",
+        "entry 2 of `tabs` must be a mapping, such as `- editor: vim`",
+      ],
+    }.each do |description, (content, message)|
+      it "rejects #{description} in #validate!" do
+        with_project_file(content) do |path|
+          project = described_class.load(path)
+
+          expect { project.validate!(path) }.
+            to raise_error(RuntimeError, "#{path}: #{message}")
+        end
+      end
+    end
+
+    {
+      "missing windows" => "name: sample\n",
+      "null windows" => "name: sample\nwindows:\n",
+      "false windows" => "name: sample\nwindows: false\n",
+      "an empty windows list" => "name: sample\nwindows: []\n",
+    }.each do |description, content|
+      it "leaves #{description} to #validate!" do
+        with_project_file(content) do |path|
+          project = described_class.load(path)
+
+          expect { project.validate! }.to raise_error(
+            RuntimeError,
+            "Your project file should include some windows."
+          )
+        end
+      end
+    end
+  end
+
   describe "session names tmux reads as something else" do
     let(:version) { 3.8 }
 
