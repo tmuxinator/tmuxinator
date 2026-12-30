@@ -1706,11 +1706,15 @@ describe Tmuxinator::Cli do
             ARGV.replace ["new", name, "a b $(c);"]
           end
 
-          it "passes it to tmux as a single argument" do
-            %w(list-windows list-panes show-options).each do |command|
+          it "targets the session even when a window has the same name" do
+            {
+              "list-windows" => "a b $(c)\\;",
+              "list-panes" => "a b $(c);:",
+              "show-options" => "a b $(c);:",
+            }.each do |command, target|
               expect(Tmuxinator::Util).to receive(:read_tmux) do |*args|
                 expect(args.first(3)).to eq ["tmux", "-u", command]
-                expect(args[args.index("-t") + 1]).to eq "a b $(c)\\;"
+                expect(args[args.index("-t") + 1]).to eq target
                 ["", success_status]
               end.ordered
             end
