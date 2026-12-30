@@ -100,7 +100,7 @@ module Tmuxinator
       if session
         new_project_with_session(name, session)
       else
-        new_project(name)
+        new_project(name, exact: true)
       end
     end
 
@@ -148,8 +148,9 @@ module Tmuxinator
     end
 
     no_commands do
-      def new_project(name)
-        project_file = find_project_file(name, local: options[:local])
+      def new_project(name, exact: false)
+        project_file = find_project_file(name, local: options[:local],
+                                               exact: exact)
         open_in_editor(project_file) || doctor
       end
 
@@ -221,7 +222,7 @@ module Tmuxinator
           end
         }
 
-        path = config_path(name, local: options[:local])
+        path = config_path(name, local: options[:local], exact: true)
         confirm_overwrite(path) unless options[:force]
         File.open(path, "w") do |f|
           # Project files are evaluated as ERB on load, so write each opening
@@ -298,8 +299,8 @@ module Tmuxinator
         "cd #{path.shellescape}"
       end
 
-      def find_project_file(name, local: false)
-        path = config_path(name, local: local)
+      def find_project_file(name, local: false, exact: false)
+        path = config_path(name, local: local, exact: exact)
         if File.exist?(path)
           path
         else
@@ -307,9 +308,11 @@ module Tmuxinator
         end
       end
 
-      def config_path(name, local: false)
+      def config_path(name, local: false, exact: false)
         if local
           Tmuxinator::Config::LOCAL_DEFAULTS[0]
+        elsif exact
+          Tmuxinator::Config.project(name, exact: true)
         else
           Tmuxinator::Config.project(name)
         end
@@ -596,16 +599,16 @@ module Tmuxinator
         unless Tmuxinator::Config.exist?(name: existing)
 
       existing_config_path = Tmuxinator::Config.project(existing)
-      new_config_path = Tmuxinator::Config.project(new)
+      new_config_path = Tmuxinator::Config.project(new, exact: true)
 
       # copy_file would truncate the file before reading it
       exit!("Can't copy #{existing} to #{new}, they are the same file!") \
         if File.identical?(existing_config_path, new_config_path)
 
-      new_exists = Tmuxinator::Config.exist?(name: new)
+      new_exists = Tmuxinator::Config.exist?(path: new_config_path)
       question = "#{new} already exists, would you like to overwrite it?"
       if !new_exists || yes?(question, :red)
-        say "Overwriting #{new}" if Tmuxinator::Config.exist?(name: new)
+        say "Overwriting #{new}" if new_exists
         FileUtils.copy_file(existing_config_path, new_config_path)
       end
 

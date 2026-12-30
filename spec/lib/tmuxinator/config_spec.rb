@@ -448,6 +448,8 @@ describe Tmuxinator::Config, :in_tmpdir do
 
     it "is false when the project path is a directory" do
       allow(File).to receive(:directory?).and_return(true)
+      allow(described_class).to receive(:project_files).and_call_original
+      expect(described_class).not_to receive(:project_files).with("")
 
       expect(described_class.exist?(name: "test")).to be_falsey
     end
@@ -484,8 +486,15 @@ describe Tmuxinator::Config, :in_tmpdir do
     end
 
     context "with duplicate project files" do
-      it "is the first .yml file found" do
+      it "is the first .yml file found when both are nested" do
         expect(described_class.global_project("local-dup")).to eq first_dup
+      end
+
+      it "finds both files by their names when one is at the top level" do
+        allow(described_class).to receive(:xdg).and_return(home_config_dir)
+        expect(described_class.global_project("local-dup")).
+          to eq "#{home_config_dir}/local-dup.yml"
+        expect(described_class.global_project("dup/local-dup")).to eq first_dup
       end
     end
 
@@ -540,6 +549,39 @@ describe Tmuxinator::Config, :in_tmpdir do
     it "lists .yaml files too" do
       expect(described_class.configs).
         to eq(["api", "old", "sub/old", "sub/web"])
+    end
+
+    it "accepts a short name when there is no exact match" do
+      expect(described_class.project("web")).to eq "#{@xdg}/sub/web.yaml"
+    end
+
+    it "prefers an exact name to a short name in an earlier folder" do
+      FileUtils.touch("#{@home}/web.yml")
+      expect(described_class.project("web")).to eq "#{@home}/web.yml"
+    end
+
+    context "with TMUXINATOR_CONFIG set" do
+      let(:custom) { "#{File.dirname(@xdg)}/custom" }
+
+      before do
+        FileUtils.mkdir_p("#{custom}/team")
+        allow(described_class).to receive_messages(
+          environment?: true, environment: custom
+        )
+      end
+
+      it "prefers a listed project's short name to an unlisted exact name" do
+        FileUtils.touch(["#{custom}/team/web.yml", "#{@xdg}/web.yml"])
+        expect(described_class.configs).to eq(["team/web"])
+        expect(described_class.project("web")).to eq "#{custom}/team/web.yml"
+        expect(described_class.project("web", exact: true)).
+          to eq "#{@xdg}/web.yml"
+      end
+
+      it "still prefers exact names within the remaining folders" do
+        FileUtils.touch("#{@home}/web.yml")
+        expect(described_class.project("web")).to eq "#{@home}/web.yml"
+      end
     end
 
     it "finds every listed project by its name" do
