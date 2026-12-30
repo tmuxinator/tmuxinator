@@ -180,12 +180,14 @@ module Tmuxinator
           "\#{window_index}", "#W", "\#{window_layout}", "\#{window_active}",
           "\#{pane_current_path}"
         )
+        # A bare name can select a window in the current session instead.
+        target = session.match?(/:|\A[@%]/) ? session : "#{session}:"
         panes, s1 = capture_session_list(
-          "list-panes -s", session, separator, terminator,
+          "list-panes -s", target, separator, terminator,
           "\#{window_index}", "\#{pane_current_path}"
         )
         tmux_options, s2 = capture_tmux("show-options", "-t",
-                                        tmux_target(session))
+                                        tmux_target(target))
 
         unless !session.empty? && [s0, s1, s2].all?(&:success?)
           raise "Session '#{session}' doesn't exist."
