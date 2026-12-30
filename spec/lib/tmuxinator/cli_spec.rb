@@ -1722,6 +1722,22 @@ describe Tmuxinator::Cli do
           end
         end
 
+        {
+          "src:0" => "src:0",
+          "src:one;" => "src:one\\;",
+          "@0" => "@0",
+          "%0" => "%0",
+        }.each do |session, target|
+          it "preserves the explicit tmux target #{session}" do
+            ARGV.replace ["new", name, session]
+            expect(Tmuxinator::Util).to receive(:read_tmux).thrice do |*args|
+              expect(args[args.index("-t") + 1]).to eq target
+              ["", success_status]
+            end
+            capture_io { cli.start }
+          end
+        end
+
         context "captured values cannot be used literally" do
           before do
             ARGV.replace ["new", name, "existing-session"]
