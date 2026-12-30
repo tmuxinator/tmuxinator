@@ -141,6 +141,16 @@ describe "a project root that does not exist" do
         end
       end
 
+      context "and the hook ends in &&" do
+        let(:hooks) { { "on_project_stop" => "false &&" } }
+
+        it "leaves the session, as before" do
+          run(project.kill)
+
+          expect(tmux_calls).not_to include "kill-session"
+        end
+      end
+
       it "runs on_project_stop inside it" do
         run(project.kill)
 
