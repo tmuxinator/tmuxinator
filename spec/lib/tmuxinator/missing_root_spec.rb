@@ -45,7 +45,9 @@ describe "a project root that does not exist" do
     before { allow(project).to receive(:tmux_has_session?).and_return(false) }
 
     context "and nothing creates it" do
-      let(:hooks) { { "pre" => "touch ran", "on_project_first_start" => "touch ran" } }
+      let(:hooks) do
+        { "pre" => "touch ran", "on_project_first_start" => "touch ran" }
+      end
 
       it "stops before the other hooks and the new session" do
         _, stderr, status = run(project.render)
@@ -66,7 +68,7 @@ describe "a project root that does not exist" do
       end
 
       it "runs the rest inside it" do
-        _, _, status = run(project.render)
+        status = run(project.render).last
 
         expect(status.exitstatus).to eq 0
         expect(File).to exist(File.join(root, "ran"))
