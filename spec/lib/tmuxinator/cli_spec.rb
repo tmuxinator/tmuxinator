@@ -478,6 +478,18 @@ describe Tmuxinator::Cli do
         File.write(local_file, "name: [")
         expect(error("stop", "localp")).to start_with "Failed to parse"
       end
+
+      it "reports a file whose windows are not a list, and runs nothing" do
+        File.write(local_file, "name: localp\nwindows: vim\n")
+        expect(error("stop", "localp")).
+          to eq "./.tmuxinator.yml: `windows` must be a list\n"
+      end
+
+      it "reports an unknown project when the local windows are not a list" do
+        File.write(local_file, "name: localp\nwindows: vim\n")
+        expect(error("stop", "nosuch")).
+          to eq "Project nosuch doesn't exist.\n"
+      end
     end
 
     it "leaves the destination alone when the project to copy is a directory" do
