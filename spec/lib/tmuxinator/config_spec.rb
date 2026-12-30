@@ -428,14 +428,13 @@ describe Tmuxinator::Config, :in_tmpdir do
         to eq(["12", ["web", " a b "]])
     end
 
-    it "stops and names the server when it is too old for the client" do
+    it "warns and names the server when it is too old for the client" do
       allow(Tmuxinator::Util).to receive(:run_to_files).
         and_return(["", "server version is too old for client\n", nil])
       message = format(Tmuxinator::Util::OLD_SERVER_MSG, "tmux -L a")
 
       expect do
-        expect { described_class.server_sessions("tmux -L a") }.
-          to raise_error(SystemExit)
+        expect(described_class.server_sessions("tmux -L a")).to eq([nil, []])
       end.to output("#{message}\n").to_stderr
     end
 

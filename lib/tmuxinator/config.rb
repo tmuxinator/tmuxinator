@@ -175,7 +175,10 @@ module Tmuxinator
       # or session, and empty if tmux is too old to tell.
       def server_sessions(tmux)
         query = "#{tmux} list-sessions -F '\#{pid} #S'"
-        output, = Util.read_tmux(query, tmux: tmux, quiet: true)
+        output, _, errors = Util.query_tmux(query)
+        if tmux != "tmux" && errors.include?(Util::TOO_OLD_SERVER)
+          warn format(Util::OLD_SERVER_MSG, tmux)
+        end
         sessions = session_lines(output).map { |line| line.partition(" ") }
         [sessions.first&.first, sessions.map(&:last)]
       end
@@ -185,12 +188,13 @@ module Tmuxinator
       # @param active filter configs by active project sessions
       # @param stored_names also count a config as active if a session has the
       #   name that tmux stores for it, such as "a_b" for "a.b"
+      # @param own_server results of Project.on_own_server, if already queried
       # @return [Array<String>] list of project names
-      def configs(active: nil, stored_names: false)
+      def configs(active: nil, stored_names: false, own_server: nil)
         configs = config_file_basenames
         return configs if active.nil?
 
-        own_server = Project.on_own_server(configs)
+        own_server ||= Project.on_own_server(configs)
         running = running_names(configs, stored_names) - own_server.keys +
                   own_server.compact.keys
         active ? configs & running : configs - running

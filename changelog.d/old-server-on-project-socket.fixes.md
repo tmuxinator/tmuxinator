@@ -1,2 +1,2 @@
-- Report when a project’s own tmux server is too old for the client instead
-  of silently skipping it in `list --active` and `stop-all`
+- Warn when a project's tmux server is too old for the client and continue
+  checking other servers in `list --active`, `list --no-active` and `stop-all`

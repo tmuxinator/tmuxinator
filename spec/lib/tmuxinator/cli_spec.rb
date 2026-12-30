@@ -2216,7 +2216,7 @@ describe Tmuxinator::Cli do
       it "counts sessions that tmux stores under another name" do
         ARGV.replace(["list", "--active"])
         expect(Tmuxinator::Config).to receive(:configs).
-          with(active: true, stored_names: true).and_return([])
+          with(active: true, stored_names: true, own_server: {}).and_return([])
 
         capture_io { cli.start }
       end
