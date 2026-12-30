@@ -418,6 +418,30 @@ describe Tmuxinator::Config, :in_tmpdir do
     end
   end
 
+  describe "#active_sessions" do
+    def sessions_with_error(message)
+      allow(Tmuxinator::Util).to receive(:run_to_files).
+        and_return(["", "#{message}\n", nil])
+      described_class.active_sessions
+    end
+
+    [
+      "no server running on /tmp/tmux-1000/default",
+      "error connecting to /tmp/tmux-1000/default (No such file or directory)",
+    ].each do |message|
+      it "quietly returns no sessions for '#{message}'" do
+        expect { expect(sessions_with_error(message)).to eq([]) }.
+          not_to output.to_stderr_from_any_process
+      end
+    end
+
+    it "still reports other connection errors" do
+      message = "error connecting to /tmp/tmux-1000/default (Permission denied)"
+      expect { sessions_with_error(message) }.
+        to output("#{message}\n").to_stderr_from_any_process
+    end
+  end
+
   describe "#server_sessions" do
     it "gives the server's process ID and sessions" do
       allow(Tmuxinator::Util).to receive(:run_to_files).

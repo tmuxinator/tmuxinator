@@ -537,6 +537,10 @@ module Tmuxinator
       # This runs nothing that a project file defines, so that a project that
       # is not running is not run before the confirmation prompt
       projects = Project.active
+      if projects.empty?
+        say "No active projects." unless options[:noconfirm]
+        return
+      end
 
       unless options[:noconfirm]
         say "Stop all active projects:\n\n", :yellow

@@ -17,6 +17,11 @@ module Tmuxinator
       Tmuxinator::Util::TOO_OLD_SERVER,
     ].freeze
 
+    NO_SERVER = Regexp.union(
+      /\Ano server running on .+\n?\z/,
+      /\Aerror connecting to .+ \(No such file or directory\)\n?\z/
+    )
+
     class << self
       # The directory (created if needed) in which to store new projects
       def directory(create: true)
@@ -170,7 +175,8 @@ module Tmuxinator
 
       # List of all active tmux sessions
       def active_sessions
-        session_lines(Util.read_tmux('tmux list-sessions -F "#S"').first)
+        output, = Util.read_tmux('tmux list-sessions -F "#S"', quiet: NO_SERVER)
+        session_lines(output)
       end
 
       # The process ID of the server that +tmux+, a command with its options,

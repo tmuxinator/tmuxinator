@@ -62,15 +62,16 @@ module Tmuxinator
     # Runs a command that asks tmux something and returns what it prints and
     # its status. A single string is run by a shell, several arguments are run
     # without one. +tmux+ is the tmux command, with its options, that +command+
-    # runs. +quiet+ drops what it writes to stderr. Stops tmuxinator when the
-    # server is too old for the client to read: the missing answer would pass
-    # for "no sessions".
+    # runs. +quiet+ drops stderr when true, or only matching errors when
+    # given a regexp. Stops tmuxinator when the server is too old for the
+    # client to read: the missing answer would pass for "no sessions".
     def self.read_tmux(*command, tmux: "tmux", quiet: false)
       output, errors, status = run_to_files(*command)
       if errors.include?(TOO_OLD_SERVER)
         abort_with(format(OLD_SERVER_MSG, tmux))
       end
 
+      quiet = quiet.match?(errors) if quiet.is_a?(Regexp)
       write_tmux_errors(errors) unless quiet
       [output, status]
     end
