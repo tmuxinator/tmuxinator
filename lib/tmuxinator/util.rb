@@ -51,7 +51,8 @@ module Tmuxinator
     end
     private_class_method :yaml_plain?
 
-    # What a newer client says of a server too old to answer it
+    # What a newer client says of a server too old to answer it, some with an
+    # exit status of 0
     TOO_OLD_SERVER = "server version is too old for client"
     OLD_SERVER_MSG =
       "The running tmux server is older than the tmux client. Restart it by " \
@@ -62,19 +63,26 @@ module Tmuxinator
     # its status. A single string is run by a shell, several arguments are run
     # without one. +tmux+ is the tmux command, with its options, that +command+
     # runs. +quiet+ drops stderr when true, or only matching errors when
-    # given a regexp. Stops tmuxinator when the server is too old for a
-    # client that would hang on it.
+    # given a regexp. Stops tmuxinator when the server is too old for the
+    # client to read: the missing answer would pass for "no sessions".
     def self.read_tmux(*command, tmux: "tmux", quiet: false)
       output, errors, status = run_to_files(*command)
-      if errors.include?(TOO_OLD_SERVER) &&
-         hanging_client?(tmux)
-        Kernel.abort(format(OLD_SERVER_MSG, tmux))
+      if errors.include?(TOO_OLD_SERVER)
+        abort_with(format(OLD_SERVER_MSG, tmux))
       end
+
       quiet = quiet.match?(errors) if quiet.is_a?(Regexp)
-      # To the descriptor that tmux itself would have written to
-      STDERR.write(errors) unless quiet # rubocop:disable Style/GlobalStdStream
+      write_tmux_errors(errors) unless quiet
       [output, status]
     end
+
+    def self.write_tmux_errors(errors)
+      # To the descriptor that tmux itself would have written to
+      STDERR.write(errors) # rubocop:disable Style/GlobalStdStream
+    rescue Errno::EPIPE
+      # No one can read the message when stderr is closed.
+    end
+    private_class_method :write_tmux_errors
 
     # Like read_tmux, for a question that tmuxinator can do without: it shows
     # nothing and never stops, and returns what is written to stderr too.
@@ -106,20 +114,18 @@ module Tmuxinator
         end
       end
     end
+    private_class_method :run_to_files
 
-    # Whether the client is 3.2 to 3.5a. Older and newer ones do not hang on
-    # an old server, and work with it in part, so they carry on. One whose
-    # version cannot be read is taken to be one that hangs.
-    def self.hanging_client?(tmux)
-      output = version_output(tmux)
-      version = output[/\Atmux (?:next-)?(master|\d+\.\d+)/, 1]
-      version.nil? || version.to_f.between?(3.2, 3.5)
+    # Prints the message to stderr and ends with a failure, also when stderr is
+    # closed: Thor would report the EPIPE as a success
+    def self.abort_with(msg)
+      Kernel.abort(msg)
+    rescue Errno::EPIPE
+      Kernel.exit(1)
     end
-    private_class_method :run_to_files, :hanging_client?
 
     def exit!(msg)
-      puts msg
-      Kernel.exit(1)
+      Util.abort_with(msg)
     end
 
     def yes_no(condition)

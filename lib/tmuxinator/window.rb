@@ -63,8 +63,6 @@ module Tmuxinator
         commands, title = case pane_yml
                           when Hash
                             [pane_yml.values.first, pane_yml.keys.first]
-                          when Array
-                            [pane_yml, nil]
                           else
                             [pane_yml, nil]
                           end
@@ -72,7 +70,7 @@ module Tmuxinator
         commands = [] if commands == {}
         validate_commands(commands)
         Tmuxinator::Pane.new(index, project, self, *commands, title: title)
-      end.flatten
+      end
     end
 
     def commands
@@ -100,6 +98,11 @@ module Tmuxinator
       elsif _pre.is_a?(String)
         _pre
       end
+    end
+
+    # A relative window root is inside the project root
+    def own_root?
+      _yaml_root.to_s.start_with?("/", "~")
     end
 
     def root?

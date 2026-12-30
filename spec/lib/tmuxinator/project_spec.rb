@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "spec_helper"
+require "open3"
 require "tmpdir"
 
 describe Tmuxinator::Project do
@@ -143,6 +144,20 @@ describe Tmuxinator::Project do
         expect(wemux_project.render).to_not be_empty
       end
 
+      it "sets default-path before tmux 1.8" do
+        allow(wemux_project).to receive(:tmux_version).and_return(1.7)
+
+        expect(wemux_project.render).
+          to include("wemux set-option -t wemux default-path ")
+      end
+
+      it "skips the default path setting on tmux 1.8" do
+        allow(wemux_project).to receive(:tmux_version).and_return(1.8)
+
+        expect(wemux_project.render).
+          to_not include("wemux set-option -t wemux -c")
+      end
+
       it "warns in the script when the session environment is unsupported" do
         wemux_project.yaml["environment"] = { "MODE" => "dev" }
         allow(wemux_project).to receive_messages(
@@ -190,6 +205,26 @@ describe Tmuxinator::Project do
         rendered = project_with_alias.render
         expect(rendered).to_not be_empty
         expect(rendered).to include("alias_is_working")
+      end
+    end
+  end
+
+  describe ".load with a project file that reads Thor::VERSION" do
+    # In a process of its own, as other code here may define the constant
+    it "gives the version of thor" do
+      Tempfile.create(["project", ".yml"]) do |file|
+        file.write("name: <%= Thor::VERSION %>\nwindows:\n  - editor: vim\n")
+        file.close
+        lib = File.expand_path("../../../lib", __dir__)
+        script = 'require "tmuxinator"; ' \
+          'print Tmuxinator::Project.load(ARGV.first).yaml["name"]'
+
+        stdout, stderr, status = Open3.capture3(
+          RbConfig.ruby, "-I", lib, "-e", script, file.path
+        )
+
+        expect(status.exitstatus).to eq(0), stderr
+        expect(stdout).to match(/\A1\.\d+\.\d+\z/)
       end
     end
   end
@@ -243,6 +278,86 @@ describe Tmuxinator::Project do
           project = load_project(file_encoding)
 
           expect(project.yaml["name"].encode(Encoding::UTF_8)).to eq "caf\u00e9"
+        end
+      end
+    end
+  end
+
+  describe ".load with an invalid project file" do
+    def with_project_file(content)
+      Tempfile.create(["project", ".yml"]) do |file|
+        file.write(content)
+        file.close
+        yield file.path
+      end
+    end
+
+    {
+      "an empty file" => "",
+      "a plain string" => "vim\n",
+      "a list document" => "- editor: vim\n",
+    }.each do |description, content|
+      it "rejects #{description}" do
+        with_project_file(content) do |path|
+          expect { described_class.load(path) }.to raise_error(
+            RuntimeError,
+            "#{path}: the project file must be a mapping, " \
+            "such as `name: my-project`"
+          )
+        end
+      end
+    end
+
+    {
+      "windows as a string" => [
+        "name: sample\nwindows: vim\n",
+        "`windows` must be a list",
+      ],
+      "windows as a mapping" => [
+        "name: sample\nwindows:\n  editor: vim\n",
+        "`windows` must be a list",
+      ],
+      "tabs as a string" => [
+        "name: sample\ntabs: vim\n",
+        "`tabs` must be a list",
+      ],
+      "a string entry in windows" => [
+        "name: sample\nwindows:\n  - editor: vim\n  - vim\n",
+        "entry 2 of `windows` must be a mapping, such as `- editor: vim`",
+      ],
+      "an empty entry in windows" => [
+        "name: sample\nwindows:\n  - editor: vim\n  -\n",
+        "entry 2 of `windows` must be a mapping, such as `- editor: vim`",
+      ],
+      "a string entry in tabs" => [
+        "name: sample\ntabs:\n  - editor: vim\n  - vim\n",
+        "entry 2 of `tabs` must be a mapping, such as `- editor: vim`",
+      ],
+    }.each do |description, (content, message)|
+      it "rejects #{description} in #validate!" do
+        with_project_file(content) do |path|
+          project = described_class.load(path)
+
+          expect { project.validate!(path) }.
+            to raise_error(RuntimeError, "#{path}: #{message}")
+        end
+      end
+    end
+
+    {
+      "missing windows" => "name: sample\n",
+      "null windows" => "name: sample\nwindows:\n",
+      "false windows" => "name: sample\nwindows: false\n",
+      "an empty windows list" => "name: sample\nwindows: []\n",
+    }.each do |description, content|
+      it "leaves #{description} to #validate!" do
+        with_project_file(content) do |path|
+          project = described_class.load(path)
+
+          expect { project.validate! }.to raise_error(
+            RuntimeError,
+            "Your project file should include some windows."
+          )
         end
       end
     end
@@ -494,7 +609,9 @@ describe Tmuxinator::Project do
           allow(Tmuxinator::Config).to receive(:validate) do |name:|
             named.fetch(name) { raise "should not load #{name}" }
           end
-          allow(described_class).to receive_messages(current_session_name: "")
+          allow(described_class).to receive_messages(
+            current_session_name: "", warn_skipped_erb: nil
+          )
 
           expect(described_class.active).to eq(
             [["a.b", "a_b"], ["web", "web"], ["renamed", "api"]]
@@ -542,6 +659,7 @@ describe Tmuxinator::Project do
           }.each do |config, content|
             File.write(File.join(@dir, "#{config}.yml"), content)
           end
+          allow(described_class).to receive(:warn_skipped_erb)
           default_sessions = ["conf", "idle", "side", "web"]
           allow(Tmuxinator::Config).to receive_messages(
             directories: [@dir], active_sessions: default_sessions
@@ -560,11 +678,93 @@ describe Tmuxinator::Project do
           end
         end
 
+        it "warns once for an old server and lists the other projects" do
+          allow(Tmuxinator::Config).to receive(:server_sessions).
+            with("tmux -L side").and_call_original
+          allow(Tmuxinator::Util).to receive(:run_to_files).
+            with("tmux -L side list-sessions -F '\#{pid} #S'").
+            and_return(["", "server version is too old for client\n", nil])
+          message = format(Tmuxinator::Util::OLD_SERVER_MSG, "tmux -L side")
+
+          expect do
+            projects = nil
+            expect { projects = described_class.active }.not_to raise_error
+            expect(projects).to eq(
+              [["conf", "conf"], ["web", "web"], ["renamed", "a_b"]]
+            )
+          end.to output("#{message}\n").to_stderr
+        end
+
         it "looks for each on the server it uses" do
           expect(described_class.active).to eq(
             [["conf", "conf"], ["web", "web"], ["renamed", "a_b"],
              ["side", "side"], ["wrapped", "wrapped"]]
           )
+        end
+
+        [%w[current other], %w[other current]].each do |configs|
+          it "stops its own session last for #{configs.join(', ')}" do
+            current = project_named("side")
+            other = project_named("side")
+            other.yaml["socket_name"] = "side"
+            allow(Tmuxinator::Config).to receive(:validate) do |name:|
+              name == "current" ? current : other
+            end
+            allow(described_class).to receive(:current_session_name).
+              and_return("side")
+            allow(current).to receive(:kill).and_return("kill current")
+            allow(other).to receive(:kill).and_return("kill other")
+
+            expect(Tmuxinator::Config).to receive(:server_sessions).
+              with("tmux -L side").once.and_return(["2", ["side"]])
+            expect(Tmuxinator::Config).to receive(:server_sessions).
+              with("tmux").once.and_return(["1", ["side"]])
+            expect(Kernel).to receive(:system).with("kill other").ordered
+            expect(Kernel).to receive(:system).with("kill current").ordered
+
+            described_class.stop_all(configs)
+          end
+        end
+
+        [["", ""], ["1", "1"]].each do |own_id, id|
+          it "stops its session last for the server IDs #{[own_id, id]}" do
+            current = project_named("side")
+            current.yaml["socket_name"] = "side"
+            other = project_named("web")
+            other.yaml["socket_path"] = "/tmp/own"
+            allow(Tmuxinator::Config).to receive(:validate) do |name:|
+              name == "side" ? current : other
+            end
+            allow(described_class).to receive(:current_session_name).
+              and_return("side")
+            allow(current).to receive(:kill).and_return("kill side")
+            allow(other).to receive(:kill).and_return("kill web")
+
+            expect(Tmuxinator::Config).to receive(:server_sessions).
+              with("tmux -L side").once.and_return([own_id, ["side"]])
+            expect(Tmuxinator::Config).to receive(:server_sessions).
+              with("tmux").once.and_return([id, ["side"]])
+            expect(Tmuxinator::Config).not_to receive(:server_sessions).
+              with("tmux -S /tmp/own")
+            expect(Kernel).to receive(:system).with("kill web").ordered
+            expect(Kernel).to receive(:system).with("kill side").ordered
+
+            described_class.stop_all(%w[side web])
+          end
+        end
+
+        it "does not run another command than tmux for the order" do
+          current = project_named("side")
+          current.yaml["tmux_command"] = "wrapper"
+          allow(Tmuxinator::Config).to receive(:validate).and_return(current)
+          allow(described_class).to receive(:current_session_name).
+            and_return("side")
+          allow(current).to receive(:kill).and_return("kill side")
+
+          expect(Tmuxinator::Config).not_to receive(:server_sessions)
+          expect(Kernel).to receive(:system).with("kill side").twice
+
+          described_class.stop_all(%w[side again])
         end
 
         ["other", "wemux", "env tmux", "tmux -L a; other", "tmux $(other)",
@@ -623,7 +823,7 @@ describe Tmuxinator::Project do
         end
       end
 
-      it "stops the others if a project fails to load" do
+      it "stops the others and reports a skipped project" do
         web = project_named("web")
         allow(web).to receive(:kill).and_return("kill web")
         allow(Tmuxinator::Config).to receive(:validate) do |name:|
@@ -631,8 +831,9 @@ describe Tmuxinator::Project do
         end
 
         expect(Kernel).to receive(:system).with("kill web")
-        expect { described_class.stop_all(["notes", "web"]) }.
-          to output("Skipping notes: no windows\n").to_stderr
+        expect do
+          expect(described_class.stop_all(["notes", "web"])).to be true
+        end.to output("Skipping notes: no windows\n").to_stderr
       end
     end
   end
@@ -1058,6 +1259,48 @@ describe Tmuxinator::Project do
 
   describe "#pre_window" do
     subject(:pre_window) { project.pre_window }
+
+    it "sends non-string scalars as text" do
+      [true, 7].each do |command|
+        project.yaml["pre_window"] = command
+        expect(project.windows.first.tmux_pre_window_command).
+          to end_with(" #{command} C-m")
+      end
+    end
+
+    it "skips false pre_window and pre_tab commands" do
+      project.yaml.delete("pre_window")
+
+      ["pre_tab", "pre_window"].each do |key|
+        project.yaml[key] = false
+        expect(project.windows.first.tmux_pre_window_command).to be_nil
+      end
+    end
+
+    it "rejects a mapping and tells the user to quote the command" do
+      ["pre_window", "pre_tab"].each do |key|
+        project.yaml[key] = { "a" => "b" }
+
+        expect { project.pre_window }.to raise_error(
+          RuntimeError,
+          "#{key}: expected a command, not a YAML mapping. Quote the command."
+        )
+      end
+    end
+
+    it "rejects mappings in command lists, including nested lists" do
+      ["pre_window", "pre_tab"].each do |key|
+        mapping = { "echo foo" => "bar" }
+        [[mapping], ["echo first", [mapping]]].each do |commands|
+          project.yaml[key] = commands
+
+          expect { project.pre_window }.to raise_error(
+            RuntimeError,
+            "#{key}: expected a command, not a YAML mapping. Quote the command."
+          )
+        end
+      end
+    end
 
     context "pre_window in yaml is string" do
       before { project.yaml["pre_window"] = "mysql.server start" }
@@ -1649,6 +1892,42 @@ describe Tmuxinator::Project do
     context "with deprecations" do
       it "is not empty" do
         expect(project_with_deprecations.deprecations).to_not be_empty
+      end
+    end
+
+    context "with a deprecated option" do
+      let(:windows) { [{ "editor" => "vim" }] }
+
+      {
+        "rbenv" => :RBENVRVM_DEP_MSG,
+        "rvm" => :RBENVRVM_DEP_MSG,
+        "cli_args" => :CLIARGS_DEP_MSG,
+        "pre" => :PRE_DEP_MSG,
+        "post" => :POST_DEP_MSG
+      }.each do |option, message|
+        it "reports the deprecation of #{option}" do
+          deprecated = Tmuxinator::Project.new(
+            "name" => "t", option => "x", "windows" => windows
+          )
+
+          expect(deprecated.deprecations).to eq(
+            [Tmuxinator::Project.const_get(message)]
+          )
+        end
+
+        it "reports the deprecation of #{option} with wemux" do
+          deprecated = Tmuxinator::Project.new(
+            "name" => "t", option => "x", "windows" => windows,
+            "tmux_command" => "wemux"
+          )
+
+          expect(deprecated.deprecations).to eq(
+            [
+              Tmuxinator::Project.const_get(message),
+              Tmuxinator::Project::WEMUX_DEP_MSG
+            ]
+          )
+        end
       end
     end
 

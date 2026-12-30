@@ -22,7 +22,7 @@ Gem::Specification.new do |s|
   # These test files that the gem does not ship: tasks/ and this gemspec
   s.files        -= ["spec/lib/changelog_spec.rb", "spec/lib/gemspec_spec.rb"]
   s.executables   = s.files.grep(%r{^bin/}) { |f| File.basename(f) }
-  s.test_files    = s.files.grep(%r{^(test|spec|features)/})
+  s.test_files    = s.files.grep(%r{^spec/})
   s.require_paths = ["lib"]
 
   s.post_install_message = %q{

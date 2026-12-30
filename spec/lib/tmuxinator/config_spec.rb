@@ -444,19 +444,31 @@ describe Tmuxinator::Config, :in_tmpdir do
 
   describe "#server_sessions" do
     it "gives the server's process ID and sessions" do
-      allow(Tmuxinator::Util).to receive(:query_tmux).
+      allow(Tmuxinator::Util).to receive(:run_to_files).
         with("tmux -L a list-sessions -F '\#{pid} #S'").
-        and_return(["12 web\n12  a b \n", nil, ""])
+        and_return(["12 web\n12  a b \n", "", nil])
 
       expect(described_class.server_sessions("tmux -L a")).
         to eq(["12", ["web", " a b "]])
     end
 
-    it "gives no ID without a server" do
-      allow(Tmuxinator::Util).to receive(:query_tmux).
-        and_return(["", nil, "no server running on /tmp/tmux-1000/a"])
+    it "warns and names the server when it is too old for the client" do
+      allow(Tmuxinator::Util).to receive(:run_to_files).
+        and_return(["", "server version is too old for client\n", nil])
+      message = format(Tmuxinator::Util::OLD_SERVER_MSG, "tmux -L a")
 
-      expect(described_class.server_sessions("tmux -L a")).to eq([nil, []])
+      expect do
+        expect(described_class.server_sessions("tmux -L a")).to eq([nil, []])
+      end.to output("#{message}\n").to_stderr
+    end
+
+    it "gives no ID without a server" do
+      allow(Tmuxinator::Util).to receive(:run_to_files).
+        and_return(["", "no server running on /tmp/tmux-1000/a", nil])
+
+      expect do
+        expect(described_class.server_sessions("tmux -L a")).to eq([nil, []])
+      end.not_to output.to_stderr_from_any_process
     end
   end
 
@@ -472,6 +484,8 @@ describe Tmuxinator::Config, :in_tmpdir do
 
     it "is false when the project path is a directory" do
       allow(File).to receive(:directory?).and_return(true)
+      allow(described_class).to receive(:project_files).and_call_original
+      expect(described_class).not_to receive(:project_files).with("")
 
       expect(described_class.exist?(name: "test")).to be_falsey
     end
@@ -508,8 +522,15 @@ describe Tmuxinator::Config, :in_tmpdir do
     end
 
     context "with duplicate project files" do
-      it "is the first .yml file found" do
+      it "is the first .yml file found when both are nested" do
         expect(described_class.global_project("local-dup")).to eq first_dup
+      end
+
+      it "finds both files by their names when one is at the top level" do
+        allow(described_class).to receive(:xdg).and_return(home_config_dir)
+        expect(described_class.global_project("local-dup")).
+          to eq "#{home_config_dir}/local-dup.yml"
+        expect(described_class.global_project("dup/local-dup")).to eq first_dup
       end
     end
 
@@ -540,6 +561,72 @@ describe Tmuxinator::Config, :in_tmpdir do
       it "is not an existing project" do
         expect(described_class.exist?(name: "dir")).to be false
       end
+    end
+  end
+
+  describe "project files in several folders" do
+    around do |example|
+      Dir.mktmpdir do |dir|
+        @xdg = "#{dir}/xdg"
+        @home = "#{dir}/home"
+        FileUtils.mkdir_p(["#{@xdg}/sub", "#{@home}/sub"])
+        FileUtils.touch(["#{@xdg}/api.yaml", "#{@xdg}/sub/web.yaml",
+                         "#{@home}/old.yml", "#{@home}/sub/old.yml"])
+        example.run
+      end
+    end
+
+    before do
+      allow(described_class).to receive_messages(
+        environment?: false, environment: "", xdg: @xdg, home: @home
+      )
+    end
+
+    it "lists .yaml files too" do
+      expect(described_class.configs).
+        to eq(["api", "old", "sub/old", "sub/web"])
+    end
+
+    it "accepts a short name when there is no exact match" do
+      expect(described_class.project("web")).to eq "#{@xdg}/sub/web.yaml"
+    end
+
+    it "prefers an exact name to a short name in an earlier folder" do
+      FileUtils.touch("#{@home}/web.yml")
+      expect(described_class.project("web")).to eq "#{@home}/web.yml"
+    end
+
+    context "with TMUXINATOR_CONFIG set" do
+      let(:custom) { "#{File.dirname(@xdg)}/custom" }
+
+      before do
+        FileUtils.mkdir_p("#{custom}/team")
+        allow(described_class).to receive_messages(
+          environment?: true, environment: custom
+        )
+      end
+
+      it "prefers a listed project's short name to an unlisted exact name" do
+        FileUtils.touch(["#{custom}/team/web.yml", "#{@xdg}/web.yml"])
+        expect(described_class.configs).to eq(["team/web"])
+        expect(described_class.project("web")).to eq "#{custom}/team/web.yml"
+        expect(described_class.project("web", exact: true)).
+          to eq "#{custom}/web.yml"
+      end
+
+      it "still prefers exact names within the remaining folders" do
+        FileUtils.touch("#{@home}/web.yml")
+        expect(described_class.project("web")).to eq "#{@home}/web.yml"
+      end
+    end
+
+    it "finds every listed project by its name" do
+      files = described_class.configs.map do |name|
+        described_class.project(name)
+      end
+
+      expect(files).to eq(["#{@xdg}/api.yaml", "#{@home}/old.yml",
+                           "#{@home}/sub/old.yml", "#{@xdg}/sub/web.yaml"])
     end
   end
 
@@ -690,19 +777,6 @@ describe Tmuxinator::Config, :in_tmpdir do
             and_return(content)
           expect(described_class.validate).to be_a Tmuxinator::Project
         end
-      end
-    end
-
-    context "when no project can be found" do
-      it "should raise with NO_PROJECT_FOUND_MSG" do
-        expect(described_class).to receive_messages(
-          valid_project_config?: false,
-          valid_local_project?: false,
-          valid_standard_project?: false
-        )
-        expect do
-          described_class.validate
-        end.to raise_error RuntimeError, %r{Project could not be found\.}
       end
     end
   end

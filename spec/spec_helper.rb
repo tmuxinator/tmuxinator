@@ -22,6 +22,9 @@ end
 require "tmuxinator"
 require "factory_bot"
 
+# Child Ruby processes still need gems installed under the original HOME.
+ENV["GEM_PATH"] ||= Gem.path.join(File::PATH_SEPARATOR)
+
 # The CLI specs write test.yml in both the project and temporary directories.
 spec_dir = Dir.mktmpdir
 ENV["HOME"] = spec_dir

@@ -52,7 +52,7 @@ describe "the tmux version of a project with a tmux_command" do
         esac
       SH
       File.chmod(0o755, path)
-    end
+    end.shellescape
   end
 
   def times_asked
@@ -96,6 +96,13 @@ describe "the tmux version of a project with a tmux_command" do
     expect(script).to include("splitw default-path /tmp")
     expect(script).to include("set-option -t sample default-path /tmp")
     expect(script).to match(unsupported)
+  end
+
+  it "asks a tmux_command with a space in the executable path" do
+    fake_tmux("tmux", "tmux 1.6")
+    other = fake_tmux("other tmux", "tmux 3.8")
+
+    expect(project("tmux_command" => other).tmux_version).to eq(3.8)
   end
 
   it "writes for the newer tmux_command, not the older tmux" do
@@ -146,7 +153,7 @@ describe "the tmux version of a project with a tmux_command" do
       fake_tmux("tmux", "tmux 1.6")
       fake_tmux("other", "tmux 3.8")
 
-      asking = project("tmux_command" => format(command, dir: dir))
+      asking = project("tmux_command" => format(command, dir: dir.shellescape))
 
       expect(asking.tmux_version).to eq(3.8)
     end
@@ -569,6 +576,17 @@ describe "the tmux version of a project with a tmux_command" do
       )
     end
 
+    %w[1.8 3.8b 3.9 3.10 master].each do |version|
+      it "accepts tmux #{version} without a warning" do
+        fake_tmux("other", "tmux #{version}")
+
+        stdout, _stderr, status = tmuxinator("stop", "sample")
+
+        expect(stdout).not_to include("WARNING")
+        expect(status).to be_success
+      end
+    end
+
     [["start", "sample"], ["stop", "sample"], ["local"]].each do |args|
       context "of `#{args.first}`" do
         it "is not shown for a supported tmux_command" do
@@ -593,12 +611,26 @@ describe "the tmux version of a project with a tmux_command" do
       end
     end
 
-    it "is shown for tmux ahead of the error of a project that fails" do
+    it "is shown for tmux when the project fails" do
       fake_tmux("tmux", "tmux 1.0")
 
-      stdout, = tmuxinator("start", "missing")
+      stdout, stderr, status = tmuxinator("start", "missing")
 
-      expect(stdout).to match(/WARNING.*Project missing doesn't exist/m)
+      expect(stdout).to include("WARNING")
+      expect(stderr).to eq "Project missing doesn't exist.\n"
+      expect(status.exitstatus).to eq 1
+    end
+
+    it "is shown ahead of the error when the streams are merged" do
+      fake_tmux("tmux", "tmux 1.0")
+      env = { "PATH" => "#{dir}:#{@path}", "TMUX" => nil }
+      bin = File.expand_path("../../../bin/tmuxinator", __dir__)
+
+      output, = Open3.capture2e(
+        env, RbConfig.ruby, bin, "start", "missing", chdir: dir, stdin_data: ""
+      )
+
+      expect(output).to match(/WARNING.*Project missing doesn't exist/m)
     end
   end
 end

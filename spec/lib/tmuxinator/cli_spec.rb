@@ -47,6 +47,14 @@ describe Tmuxinator::Cli do
     allow(FileUtils).to receive(:remove_dir)
   end
 
+  def exit_message(args = ARGV)
+    capture_io do
+      expect { cli.start(args) }.to raise_error(SystemExit) do |error|
+        expect(error.status).to eq(1)
+      end
+    end.join
+  end
+
   context "no arguments" do
     it "runs without error" do
       _, err = capture_io { cli.start }
@@ -239,19 +247,21 @@ describe Tmuxinator::Cli do
     end
 
     def run(*argv)
-      capture_io { cli.bootstrap(argv) }
-    rescue SystemExit
-      # Left alone, it would end rspec early and report no failure
-      raise "tmuxinator exited unexpectedly for #{argv}"
+      output = nil
+      # Left alone, an exit would end rspec early and report no failure
+      expect { output = capture_io { cli.bootstrap(argv) } }.not_to raise_error
+      output
     end
 
     # The error that the command exits with, having run nothing
     def error(*argv)
       expect(Kernel).not_to receive(:exec)
-      out, = capture_io do
-        expect { cli.bootstrap(argv) }.to raise_error(SystemExit)
+      out, err = capture_io do
+        expect { cli.bootstrap(argv) }.
+          to raise_error(SystemExit) { |e| expect(e.status).to eq 1 }
       end
-      out
+      expect(out).to be_empty
+      err
     end
 
     # The session that the generated script creates or kills
@@ -478,6 +488,18 @@ describe Tmuxinator::Cli do
         File.write(local_file, "name: [")
         expect(error("stop", "localp")).to start_with "Failed to parse"
       end
+
+      it "reports a file whose windows are not a list, and runs nothing" do
+        File.write(local_file, "name: localp\nwindows: vim\n")
+        expect(error("stop", "localp")).
+          to eq "./.tmuxinator.yml: `windows` must be a list\n"
+      end
+
+      it "reports an unknown project when the local windows are not a list" do
+        File.write(local_file, "name: localp\nwindows: vim\n")
+        expect(error("stop", "nosuch")).
+          to eq "Project nosuch doesn't exist.\n"
+      end
     end
 
     it "leaves the destination alone when the project to copy is a directory" do
@@ -628,14 +650,22 @@ describe Tmuxinator::Cli do
 
   describe "#completions" do
     before do
-      ARGV.replace(["completions", "start"])
       allow(Tmuxinator::Config).to receive_messages(configs: ["test.yml",
                                                               "foo.yml"])
     end
 
-    it "gets completions" do
-      out, _err = capture_io { cli.start }
-      expect(out).to include("test.yml\nfoo.yml")
+    %w(start debug s st e o c cp d rm).each do |command|
+      it "gets completions for #{command}" do
+        out, _err = capture_io { cli.start(["completions", command]) }
+        expect(out).to eq("test.yml\nfoo.yml\n")
+      end
+    end
+
+    %w(list ls new unknown).each do |command|
+      it "prints nothing for #{command}" do
+        out, _err = capture_io { cli.start(["completions", command]) }
+        expect(out).to be_empty
+      end
     end
   end
 
@@ -680,7 +710,8 @@ describe Tmuxinator::Cli do
         allow(Tmuxinator::TmuxVersion).to receive(:supported?).and_return(false)
       end
 
-      it "prints the warning" do
+      it "prints the warning without waiting for input" do
+        expect($stdin).not_to receive(:getc)
         out, _err = capture_io { cli.start }
         expect(out).to include "WARNING"
       end
@@ -754,7 +785,7 @@ describe Tmuxinator::Cli do
 
         expect(Kernel).not_to receive(:exec)
         expect { cli.start }.to raise_error(SystemExit).
-          and output(message).to_stdout
+          and output(message).to_stderr
       end
     end
 
@@ -880,6 +911,32 @@ describe Tmuxinator::Cli do
     end
   end
 
+  context "help flags for commands without arguments" do
+    commands = %w[stop-all implode doctor version]
+    cases = commands.product(%w[--help -h])
+    cases.concat([%w[stop-all --noconfirm --help], %w[stop-all -y -h]])
+    cases.each do |command, *flags|
+      it "shows #{command} help for #{flags.join(' ')} without running it" do
+        expect($stdin).not_to receive(:gets)
+        expect(Tmuxinator::Project).not_to receive(:active)
+        expect(Tmuxinator::Project).not_to receive(:stop_all)
+        expect(FileUtils).not_to receive(:remove_dir)
+        expect(Tmuxinator::Doctor).not_to receive(:installed?)
+        expect(Tmuxinator::Doctor).not_to receive(:editor?)
+        expect(Tmuxinator::Doctor).not_to receive(:shell?)
+
+        expected, help_err = capture_io { cli.bootstrap(["help", command]) }
+        expect(help_err).to be_empty
+        out, err = capture_io do
+          expect { cli.bootstrap([command, *flags]) }.not_to raise_error
+        end
+
+        expect(err).to be_empty
+        expect(out).to eq expected
+      end
+    end
+  end
+
   describe "#stop_all" do
     before do
       allow(Tmuxinator::Config).to receive_messages(validate: project)
@@ -905,6 +962,18 @@ describe Tmuxinator::Cli do
       out, err = capture_io { cli.start }
 
       expect(out).to eq "No active projects.\n"
+      expect(err).to be_empty
+    end
+
+    it "stays silent with --noconfirm when no projects are active" do
+      allow(Tmuxinator::Project).to receive(:active).and_return([])
+      expect(Tmuxinator::Project).not_to receive(:stop_all)
+      expect_any_instance_of(described_class).not_to receive(:yes?)
+      ARGV.replace(["stop-all", "--noconfirm"])
+
+      out, err = capture_io { cli.start }
+
+      expect(out).to be_empty
       expect(err).to be_empty
     end
 
@@ -1095,9 +1164,8 @@ describe Tmuxinator::Cli do
       let(:path) { File.join(Dir.tmpdir, "#{name}.yml") }
 
       before do
-        allow(Tmuxinator::Config).to receive(:default_project).and_call_original
-        allow(Tmuxinator::Config).to receive(:default_project).
-          with(name).and_return(path)
+        allow(Tmuxinator::Config).to receive(:project).with(name).
+          and_return(path)
         ARGV.replace(["edit", name])
         allow(File).to receive(:exist?).with(anything).and_call_original
         allow(File).to receive(:exist?).with(path).and_return(false)
@@ -1147,9 +1215,8 @@ describe Tmuxinator::Cli do
       let(:path) { File.join(Dir.tmpdir, "#{name}.yml") }
 
       before do
-        allow(Tmuxinator::Config).to receive(:default_project).and_call_original
-        allow(Tmuxinator::Config).to receive(:default_project).
-          with(name).and_return(path)
+        allow(Tmuxinator::Config).to receive(:project).with(name).
+          and_return(path)
         FileUtils.remove_file(path) if File.exist?(path)
         expect(described_class.new.generate_project_file(name, path)).to eq path
 
@@ -1168,6 +1235,173 @@ describe Tmuxinator::Cli do
         capture_io { cli.start }
 
         expect(File.read(path)).to match %r{#{extra}}
+      end
+    end
+  end
+
+  describe "choosing the project file" do
+    around do |example|
+      Dir.mktmpdir do |dir|
+        @xdg = "#{dir}/xdg"
+        @home = "#{dir}/home"
+        FileUtils.mkdir_p(["#{@xdg}/archive", @home])
+        example.run
+      end
+    end
+
+    before do
+      allow(Tmuxinator::Config).to receive_messages(
+        environment?: false, environment: "", xdg: @xdg, home: @home
+      )
+    end
+
+    ["edit", "open", "new"].each do |command|
+      {
+        "in the older folder" => "home/old.yml",
+        "in a sub-folder" => "xdg/archive/old.yml",
+        "with the .yaml extension" => "xdg/old.yaml"
+      }.each do |place, file|
+        it "makes `#{command}` use a file #{place}, as `start` does" do
+          path = "#{File.dirname(@xdg)}/#{file}"
+          File.write(path, "name: old\n")
+          expect(Kernel).to receive(:system).
+            with("/bin/sh", "-c", '$EDITOR "$1"', "sh", path).and_return(true)
+
+          name = file.include?("/archive/") ? "archive/old" : "old"
+          ARGV.replace([command, name])
+          capture_io { cli.start }
+
+          expect(Dir["#{File.dirname(@xdg)}/**/*.{yml,yaml}"]).to eq([path])
+          expect(File.read(path)).to eq("name: old\n")
+        end
+      end
+    end
+
+    ["edit", "open"].each do |command|
+      it "makes `#{command}` accept the short name of a nested file" do
+        path = "#{@xdg}/archive/old.yml"
+        File.write(path, "name: old\n")
+        expect(Kernel).to receive(:system).
+          with("/bin/sh", "-c", '$EDITOR "$1"', "sh", path).and_return(true)
+
+        ARGV.replace([command, "old"])
+        capture_io { cli.start }
+      end
+    end
+
+    [%w[new api], %w[copy source api]].each do |args|
+      it "makes `#{args.first}` create api without touching archive/api" do
+        path = "#{@xdg}/api.yml"
+        nested = "#{@xdg}/archive/api.yml"
+        File.write(nested, "name: nested\n")
+        File.write("#{@xdg}/source.yml", "name: source\n")
+        allow(FileUtils).to receive(:copy_file).and_call_original
+        expect(Kernel).to receive(:system).
+          with("/bin/sh", "-c", '$EDITOR "$1"', "sh", path).and_return(true)
+
+        ARGV.replace(args)
+        capture_io { cli.start }
+
+        expect(File).to exist(path)
+        expect(File.read(nested)).to eq("name: nested\n")
+      end
+    end
+
+    it "reports an ERB syntax error before writing a project file" do
+      template = "#{@xdg}/default.yml"
+      File.write(template, "<% if %>\n")
+
+      expect(exit_message(%w[new q])).
+        to eq("Failed to parse config file: #{template}: ERB syntax error\n")
+      expect(File).not_to exist("#{@xdg}/q.yml")
+    end
+
+    it "reports a file in place of the configured directory" do
+      path = "#{@xdg}/config"
+      File.write(path, "")
+      allow(Tmuxinator::Config).to receive(:environment).and_call_original
+      allow(Tmuxinator::Config).to receive(:environment?).and_call_original
+      allow(ENV).to receive(:[]).and_call_original
+      allow(ENV).to receive(:[]).with("TMUXINATOR_CONFIG").and_return(path)
+
+      message = "Can't create #{path}: File exists\n"
+      expect(exit_message(%w[new q])).to eq(message)
+      # "stop-all" is looked up as a project before Thor starts
+      expect do
+        expect { cli.bootstrap(%w[stop-all -y]) }.to raise_error(SystemExit)
+      end.to output(message).to_stderr
+    end
+
+    it "reports a missing destination folder", :aggregate_failures do
+      allow(FileUtils).to receive(:copy_file).and_call_original
+      File.write("#{@xdg}/g.yml", "name: g\n")
+      status = instance_double(Process::Status, success?: true)
+      allow(Tmuxinator::Config).to receive(:version).and_return(3.5)
+      allow(Tmuxinator::Util).to receive(:read_tmux).and_return(["", status])
+
+      expect(exit_message(%w[copy g work/g])).
+        to eq("Can't copy g to work/g: No such file or directory\n")
+      [%w[new work/h], %w[new work/h somesession]].each do |args|
+        expect(exit_message(args)).
+          to eq("Can't write #{@xdg}/work/h.yml: No such file or directory\n")
+      end
+      expect(File).not_to exist("#{@xdg}/work")
+    end
+
+    it "reports a directory at the copy destination" do
+      allow(FileUtils).to receive(:copy_file).and_call_original
+      File.write("#{@xdg}/g.yml", "name: g\n")
+      Dir.mkdir("#{@xdg}/probe.yml")
+      allow($stdin).to receive_messages(gets: "y")
+
+      expected = [
+        "probe already exists, would you like to overwrite it?",
+        "Overwriting probe",
+        "Can't copy g to probe: Is a directory"
+      ]
+      expect(exit_message(%w[copy g probe]).lines.map(&:rstrip)).to eq(expected)
+    end
+
+    it "preserves the source mode when copying a project to a new file" do
+      allow(FileUtils).to receive(:copy_file).and_call_original
+      source = "#{@xdg}/g.yml"
+      File.write(source, "name: g\n")
+      File.chmod(0o600, source)
+
+      capture_io { cli.start(%w[copy g h]) }
+
+      expect(File.stat("#{@xdg}/h.yml").mode & 0o777).to eq(0o600)
+    end
+
+    context "with TMUXINATOR_CONFIG set" do
+      let(:custom) { "#{File.dirname(@xdg)}/custom" }
+
+      before do
+        FileUtils.mkdir_p("#{custom}/team")
+        allow(Tmuxinator::Config).to receive_messages(
+          environment?: true, environment: custom
+        )
+      end
+
+      [%w[new web], %w[copy x web]].each do |args|
+        it "makes `#{args.first}` create web, leaving unlisted web.yml" do
+          path = "#{custom}/web.yml"
+          unlisted = "#{@xdg}/web.yml"
+          File.write(unlisted, "name: unlisted\n")
+          File.write("#{custom}/team/web.yml", "name: nested\n")
+          File.write("#{custom}/x.yml", "name: x\n")
+          allow(FileUtils).to receive(:copy_file).and_call_original
+          expect($stdin).not_to receive(:gets)
+          expect(Kernel).to receive(:system).
+            with("/bin/sh", "-c", '$EDITOR "$1"', "sh", path).and_return(true)
+
+          ARGV.replace(args)
+          capture_io { cli.start }
+
+          expect(File).to exist(path)
+          expect(File.read(unlisted)).to eq("name: unlisted\n")
+          expect(Tmuxinator::Config.project("web")).to eq(path)
+        end
       end
     end
   end
@@ -1197,13 +1431,14 @@ describe Tmuxinator::Cli do
         each do |argv|
           it "fails '#{argv.first}' when $EDITOR is #{value.inspect}" do
             ENV["EDITOR"] = value
-            out, = capture_io do
+            out, err = capture_io do
               expect { cli.bootstrap(argv.dup) }.
                 to raise_error(SystemExit) { |e| expect(e.status).to eq 1 }
             end
 
-            expect(out).to start_with "$EDITOR is not set."
-            expect(out).to include("#{argv.last}.yml")
+            expect(out).to be_empty
+            expect(err).to start_with "$EDITOR is not set."
+            expect(err).to include("#{argv.last}.yml")
             expect(File).not_to exist(ran)
           end
         end
@@ -1221,7 +1456,7 @@ describe Tmuxinator::Cli do
       editor = File.join(tmpdir, "editor")
       File.write(editor, "#!/bin/sh\nprintf '%s\\n' \"$@\" > args\n")
       File.chmod(0o755, editor)
-      ENV["EDITOR"] = "#{editor} --wait"
+      ENV["EDITOR"] = "./editor --wait"
 
       capture_io { cli.bootstrap(%w[edit mine]) }
 
@@ -1620,13 +1855,33 @@ describe Tmuxinator::Cli do
             ARGV.replace ["new", name, "a b $(c);"]
           end
 
-          it "passes it to tmux as a single argument" do
-            %w(list-windows list-panes show-options).each do |command|
+          it "targets the session even when a window has the same name" do
+            {
+              "list-windows" => "a b $(c)\\;",
+              "list-panes" => "a b $(c);:",
+              "show-options" => "a b $(c);:",
+            }.each do |command, target|
               expect(Tmuxinator::Util).to receive(:read_tmux) do |*args|
                 expect(args.first(3)).to eq ["tmux", "-u", command]
-                expect(args[args.index("-t") + 1]).to eq "a b $(c)\\;"
+                expect(args[args.index("-t") + 1]).to eq target
                 ["", success_status]
               end.ordered
+            end
+            capture_io { cli.start }
+          end
+        end
+
+        {
+          "src:0" => "src:0",
+          "src:one;" => "src:one\\;",
+          "@0" => "@0",
+          "%0" => "%0",
+        }.each do |session, target|
+          it "preserves the explicit tmux target #{session}" do
+            ARGV.replace ["new", name, session]
+            expect(Tmuxinator::Util).to receive(:read_tmux).thrice do |*args|
+              expect(args[args.index("-t") + 1]).to eq target
+              ["", success_status]
             end
             capture_io { cli.start }
           end
@@ -1651,10 +1906,11 @@ describe Tmuxinator::Cli do
 
           def expect_refusal
             expect(File).not_to receive(:open)
-            out, _err = capture_io do
+            out, err = capture_io do
               expect { cli.start }.to raise_error SystemExit
             end
-            expect(out).to include("Cannot create a project")
+            expect(out).to be_empty
+            expect(err).to include("Cannot create a project")
           end
 
           {
@@ -1699,8 +1955,9 @@ describe Tmuxinator::Cli do
             )
           end
 
-          it "fails" do
-            expect { cli.start }.to raise_error RuntimeError
+          it "reports the missing session" do
+            expect(exit_message).
+              to eq("Session 'sessiondoesnotexist' doesn't exist.\n")
           end
         end
       end
@@ -1712,7 +1969,9 @@ describe Tmuxinator::Cli do
         end
 
         it "is unsupported" do
-          expect { cli.start }.to raise_error RuntimeError
+          expect(exit_message).
+            to eq("Creating projects from sessions is unsupported " \
+                  "for tmux version 1.5 or lower.\n")
         end
       end
     end
@@ -1784,8 +2043,8 @@ describe Tmuxinator::Cli do
       end
 
       before do
-        allow(Tmuxinator::Config).to receive(:project).with("foo") { @foo }
-        allow(Tmuxinator::Config).to receive(:project).with("bar") { @bar }
+        allow(Tmuxinator::Config).to receive(:environment).
+          and_return(File.dirname(@foo))
         allow($stdin).to receive_messages(gets: "y")
         allow(Kernel).to receive(:system)
       end
@@ -1802,13 +2061,6 @@ describe Tmuxinator::Cli do
 
   describe "#debug" do
     context "named project" do
-      let(:project_with_force_attach) do
-        FactoryBot.build(:project_with_force_attach)
-      end
-      let(:project_with_force_detach) do
-        FactoryBot.build(:project_with_force_detach)
-      end
-
       before do
         allow(Tmuxinator::Config).to receive_messages(validate: project)
         expect(project).to receive(:render)
@@ -2084,7 +2336,7 @@ describe Tmuxinator::Cli do
       it "counts sessions that tmux stores under another name" do
         ARGV.replace(["list", "--active"])
         expect(Tmuxinator::Config).to receive(:configs).
-          with(active: true, stored_names: true).and_return([])
+          with(active: true, stored_names: true, own_server: {}).and_return([])
 
         capture_io { cli.start }
       end
@@ -2096,6 +2348,110 @@ describe Tmuxinator::Cli do
       it "lists all projects " do
         expect { capture_io { cli.start } }.to_not raise_error
       end
+    end
+  end
+
+  describe "listing projects by the name in their file" do
+    around do |example|
+      Dir.mktmpdir do |dir|
+        @config_dir = dir
+        example.run
+      end
+    end
+
+    before do
+      allow(Tmuxinator::Config).to receive_messages(
+        directories: [@config_dir], xdg: @config_dir,
+        active_sessions: ["a_b", "api", "plain"], server_version: 3.4
+      )
+      {
+        "a.b" => "name: precious\n",
+        "erb" => "<% raise 'ERB was rendered' %>\nname: api\n",
+        "myapp" => "name: api\n",
+        "plain" => "name: plain\n"
+      }.each do |name, content|
+        File.write(File.join(@config_dir, "#{name}.yml"), content)
+      end
+      expect(Tmuxinator::Project).not_to receive(:render_template)
+    end
+
+    it "lists as active what stop-all would stop" do
+      out, = capture_io { cli.start(%w[list --active --newline]) }
+
+      expect(out).to eq("tmuxinator projects:\nmyapp\nplain\n")
+      expect(out.lines(chomp: true).drop(1)).
+        to match_array(Tmuxinator::Project.active.map(&:first))
+    end
+
+    it "lists the others as not active" do
+      out, = capture_io { cli.start(%w[list --no-active --newline]) }
+
+      expect(out).to eq("tmuxinator projects:\na.b\nerb\n")
+    end
+  end
+
+  describe "reporting projects skipped because of ERB" do
+    let(:erb) { "<% raise 'ERB was rendered' %>\n" }
+    let(:warning) do
+      'Skipped without checking, as their files contain "<%" (ERB): ' \
+        "api, blog\n"
+    end
+
+    around do |example|
+      Dir.mktmpdir do |dir|
+        @config_dir = dir
+        example.run
+      end
+    end
+
+    before do
+      allow(Tmuxinator::Config).to receive_messages(
+        directories: [@config_dir, @config_dir], xdg: @config_dir,
+        active_sessions: ["running"]
+      )
+      %w[api blog default running].each do |name|
+        File.write(File.join(@config_dir, "#{name}.yml"), erb)
+      end
+      expect(Tmuxinator::Project).not_to receive(:render_template)
+    end
+
+    it "names only skipped files when listing active projects" do
+      unreadable = File.join(@config_dir, "unreadable.yml")
+      File.write(unreadable, erb)
+      allow(File).to receive(:read).and_call_original
+      allow(File).to receive(:read).with(unreadable).and_raise(Errno::EACCES)
+
+      out, err = capture_io { cli.start(%w[list --active --newline]) }
+
+      expect(err).to eq(warning)
+      expect(out).to eq("tmuxinator projects:\nrunning\n")
+    end
+
+    it "names skipped files when stopping without confirmation" do
+      expect(Tmuxinator::Config).to receive(:validate).
+        with(name: "running").and_return(project)
+      allow(project).to receive(:kill).and_return("kill running")
+
+      out, err = capture_io { cli.start(%w[stop-all -y]) }
+
+      expect(err).to eq(warning)
+      expect(out).to be_empty
+    end
+
+    it "prints no warning when listing all projects" do
+      _out, err = capture_io { cli.start(%w[list --newline]) }
+
+      expect(err).to be_empty
+    end
+
+    it "prints no warning when there are no files with ERB" do
+      %w[api blog default running].each do |name|
+        File.write(File.join(@config_dir, "#{name}.yml"), "name: #{name}\n")
+      end
+
+      _out, err = capture_io { cli.start(%w[list --active --newline]) }
+
+      expect(err).to be_empty
     end
   end
 
@@ -2299,7 +2655,7 @@ describe Tmuxinator::Cli do
       before do
         File.write(editor, "#!/bin/sh\nprintf '%s\\0' \"$@\" >>'#{received}'\n")
         File.chmod(0o755, editor)
-        ENV["EDITOR"] = "#{editor} -x"
+        ENV["EDITOR"] = "./editor -x"
         allow(Kernel).to receive(:system).and_call_original
       end
 
@@ -2316,9 +2672,11 @@ describe Tmuxinator::Cli do
           cli = described_class.new([], {}, {})
           allow(cli).to receive_messages(yes?: true)
 
-          cli.new_project(name)
-          cli.edit(name)
-          cli.copy(name, "copy")
+          Dir.chdir(directory) do
+            cli.new_project(name)
+            cli.edit(name)
+            cli.copy(name, "copy")
+          end
 
           expect(File.binread(received)).to eq(("-x\0".b + path + "\0".b) * 3)
         end

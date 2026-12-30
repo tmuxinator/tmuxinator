@@ -90,6 +90,11 @@ module Tmuxinator
           raise "Failed to parse config file: #{e.message}"
         end
 
+        unless yaml.is_a?(Hash)
+          raise "#{path}: the project file must be a mapping, " \
+                "such as `name: my-project`"
+        end
+
         new(yaml, options)
       end
 
@@ -115,8 +120,10 @@ module Tmuxinator
       def active
         own_server = on_own_server(Config.config_file_basenames)
         sessions = Config.active_sessions
-        named = Config.configs(active: true, stored_names: true) -
-                own_server.keys
+        named = Config.configs(
+          active: true, stored_names: true, own_server: own_server
+        ) - own_server.keys
+        warn_skipped_erb(named)
         pairs = named.map do |config|
           name = plain_session_name(config)
           [config, name || listed_session(config, sessions)]
@@ -131,6 +138,18 @@ module Tmuxinator
         pairs.select { |_, session| sessions.include?(session) }.uniq(&:last) +
           own_server.compact.uniq(&:last).
           map { |config, (_, session)| [config, session] }
+      end
+
+      # Name the projects with "<%" in their file that are not among +active+.
+      # They may be running, but only running the ERB could tell. "default" is
+      # the template for new projects.
+      def warn_skipped_erb(active)
+        configs = Config.config_file_basenames.uniq - active - ["default"]
+        configs.select! { |config| config_content(config)&.b&.include?("<%") }
+        return if configs.empty?
+
+        warn 'Skipped without checking, as their files contain "<%" (ERB): ' \
+             "#{configs.join(', ')}"
       end
 
       # The projects among +configs+ whose tmux commands reach another server
@@ -161,12 +180,15 @@ module Tmuxinator
         end
       end
 
+      # Returns true if any project was skipped because it could not load.
       def stop_all(configs = active.map(&:first))
-        configs.
-          map { |config| loaded_project(config) }.
+        projects = configs.map { |config| loaded_project(config) }
+        skipped = projects.any?(&:nil?)
+        projects.
           compact.
           sort_by { |project| current?(project) ? 1 : 0 }.
           each { |project| Kernel.system(project.kill) }
+        skipped
       end
 
       private
@@ -178,7 +200,25 @@ module Tmuxinator
       end
 
       def current?(project)
-        project.stored_session_name == current_session_name
+        # Compare bytes, as the locale may not be able to hold the name
+        project.stored_session_name.b == current_session_name.b &&
+          on_current_server?(project)
+      end
+
+      # Whether the project uses the tmux server that plain "tmux" reaches. Also
+      # true if that is unknown: for another command than tmux, which is not run
+      # to find out, and before tmux 2.1, which gives no process ID.
+      def on_current_server?(project)
+        return true if project.tmux == "tmux" || !plain_tmux?(project)
+
+        servers = [project.tmux, "tmux"].map do |tmux|
+          Config.server_sessions(tmux).first.to_s
+        end
+        servers.include?("") || servers.uniq.one?
+      end
+
+      def plain_tmux?(project)
+        "#{project.tmux_command}#{project.tmux_options}".match?(PLAIN_TMUX)
       end
 
       # The running session that a file named like one belongs to
@@ -214,26 +254,31 @@ module Tmuxinator
         return unless yaml
 
         project = new(yaml)
-        command = "#{project.tmux_command}#{project.tmux_options}"
-        project if command.match?(PLAIN_TMUX)
+        project if plain_tmux?(project)
       rescue SyntaxError, StandardError
         nil
       end
 
-      # The content of a project file, or nil if it has ERB or is not a map
-      def plain_yaml(config)
+      # The text of a project file, or nil if it cannot be read
+      def config_content(config)
         path = Config.project(config)
-        return unless path && File.file?(path)
+        File.read(path) if path && File.file?(path)
+      rescue StandardError
+        nil
+      end
 
-        content = File.read(path)
-        return if content.include?("<%")
+      # The YAML map in a project file without ERB, if there is one
+      def plain_yaml(config)
+        content = config_content(config)
+        return if !content || content.include?("<%")
 
         yaml = YAML.safe_load(content, aliases: true)
         yaml if yaml.is_a?(Hash)
       end
     end
 
-    def validate!
+    def validate!(path = "Your project file")
+      validate_windows(path)
       raise "Your project file should include some windows." \
         unless windows?
       raise "Your project file didn't specify a 'project_name'" \
@@ -420,7 +465,13 @@ module Tmuxinator
                else
                  yaml["pre_window"]
                end
-      parsed_parameters(params)
+      commands = params.is_a?(Array) ? params.flatten : [params]
+      if commands.any?(Hash)
+        raise "#{pre_tab? ? 'pre_tab' : 'pre_window'}: expected a command, " \
+              "not a YAML mapping. Quote the command."
+      end
+
+      params && parsed_parameters(params).to_s
     end
 
     def post
@@ -477,6 +528,8 @@ module Tmuxinator
       # sessions exist.
       # Please see issues #402 and #414.
       sessions = Util.read_tmux("#{tmux} ls", tmux: tmux, quiet: true).first
+      # Bytes that the locale cannot hold become NUL, which no name contains
+      sessions = sessions.scrub("\0")
 
       # Remove any escape sequences added by `shellescape` in Project#name.
       # Escapes can result in: "ArgumentError: invalid multibyte character"
@@ -558,6 +611,11 @@ module Tmuxinator
       !root.nil?
     end
 
+    # False when no window starts in the project root, which may then be missing
+    def root_required?
+      root? && !(windows? && windows.all?(&:own_root?))
+    end
+
     def name?
       !name.nil?
     end
@@ -611,32 +669,12 @@ module Tmuxinator
       ]
     end
 
-    def rbenv?
-      yaml["rbenv"]
-    end
-
-    def rvm?
-      yaml["rvm"]
-    end
-
     def rvm_or_rbenv?
       rvm? || rbenv?
     end
 
     def tabs?
       yaml["tabs"]
-    end
-
-    def cli_args?
-      yaml["cli_args"]
-    end
-
-    def pre?
-      yaml["pre"]
-    end
-
-    def post?
-      yaml["post"]
     end
 
     def get_pane_base_index
@@ -774,6 +812,20 @@ module Tmuxinator
     end
 
     private
+
+    def validate_windows(path)
+      key = yaml["tabs"] ? "tabs" : "windows"
+      windows = yaml[key]
+      return unless windows
+      raise "#{path}: `#{key}` must be a list" unless windows.is_a?(Array)
+
+      windows.each_with_index do |window, index|
+        next if window.is_a?(Hash)
+
+        raise "#{path}: entry #{index + 1} of `#{key}` must be a mapping, " \
+              "such as `- editor: vim`"
+      end
+    end
 
     def tmux_environment_options
       environment = yaml["environment"]

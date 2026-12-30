@@ -4,6 +4,7 @@ module Tmuxinator
   class Config
     LOCAL_DEFAULTS = ["./.tmuxinator.yml", "./.tmuxinator.yaml"].freeze
     NO_LOCAL_FILE_MSG = "Project file at ./.tmuxinator.yml doesn't exist."
+    # Not raised by tmuxinator; kept, as it is public
     NO_PROJECT_FOUND_MSG = "Project could not be found."
     TMUX_MASTER_VERSION = Float::INFINITY
     # A version as tmux reports it, such as "3.4", "next-3.9" or "master"
@@ -66,6 +67,9 @@ module Tmuxinator
 
         FileUtils::mkdir_p(environment) unless File.directory?(environment)
         environment
+      rescue SystemCallError => e
+        reason = SystemCallError.new(e.errno).message
+        raise Thor::Error, "Can't create #{environment}: #{reason}"
       end
 
       def environment?
@@ -133,11 +137,14 @@ module Tmuxinator
         local_project
       end
 
-      # Pathname of given project searching only global directories
-      def global_project(name)
-        project_in(environment, name) ||
-          project_in(xdg, name) ||
-          project_in(home, name)
+      # With exact: true, look only in the folders that 'list' shows.
+      # Otherwise, a short name in TMUXINATOR_CONFIG takes precedence over
+      # even an exact name in a folder that 'list' does not show.
+      def global_project(name, exact: false)
+        listed = directories
+        return project_in(listed, name, exact: true) if exact
+
+        project_in(listed, name) || project_in([xdg, home] - listed, name)
       end
 
       def local_project
@@ -150,8 +157,8 @@ module Tmuxinator
 
       # Pathname of the given project. Never the local project file, which only
       # validate may choose for a name
-      def project(name)
-        global_project(name) || default_project(name)
+      def project(name, exact: false)
+        global_project(name, exact: exact) || default_project(name)
       end
 
       def template
@@ -169,7 +176,7 @@ module Tmuxinator
       # List of all active tmux sessions
       def active_sessions
         output, = Util.read_tmux('tmux list-sessions -F "#S"', quiet: NO_SERVER)
-        output.split("\n")
+        session_lines(output)
       end
 
       # The process ID of the server that +tmux+, a command with its options,
@@ -177,8 +184,11 @@ module Tmuxinator
       # or session, and empty if tmux is too old to tell.
       def server_sessions(tmux)
         query = "#{tmux} list-sessions -F '\#{pid} #S'"
-        sessions = Util.query_tmux(query).first.split("\n").
-                   map { |line| line.partition(" ") }
+        output, _, errors = Util.query_tmux(query)
+        if tmux != "tmux" && errors.include?(Util::TOO_OLD_SERVER)
+          warn format(Util::OLD_SERVER_MSG, tmux)
+        end
+        sessions = session_lines(output).map { |line| line.partition(" ") }
         [sessions.first&.first, sessions.map(&:last)]
       end
 
@@ -187,12 +197,13 @@ module Tmuxinator
       # @param active filter configs by active project sessions
       # @param stored_names also count a config as active if a session has the
       #   name that tmux stores for it, such as "a_b" for "a.b"
+      # @param own_server results of Project.on_own_server, if already queried
       # @return [Array<String>] list of project names
-      def configs(active: nil, stored_names: false)
+      def configs(active: nil, stored_names: false, own_server: nil)
         configs = config_file_basenames
         return configs if active.nil?
 
-        own_server = Project.on_own_server(configs)
+        own_server ||= Project.on_own_server(configs)
         running = running_names(configs, stored_names) - own_server.keys +
                   own_server.compact.keys
         active ? configs & running : configs - running
@@ -204,17 +215,16 @@ module Tmuxinator
       #
       # Example:
       #   $CONFIG_DIR/project.yml -> project
+      #   $CONFIG_DIR/other.yaml -> other
       #   $CONFIG_DIR/sub/project.yml -> sub/project
       #   $HOME_CONFIG_DIR/project.yml -> project
       #
       # @return [Array<String] a list of config file names
       def config_file_basenames
         directories.flat_map do |directory|
-          Dir["#{directory}/**/*.yml"].map do |path|
-            next if File.directory?(path)
-
-            path.gsub("#{directory}/", "").gsub(".yml", "")
-          end.compact
+          project_files(directory).map do |path|
+            relative_name(path, directory)
+          end
         end.sort
       end
 
@@ -266,12 +276,11 @@ module Tmuxinator
                          project_config
                        elsif ask_local || valid_local_project?(name)
                          local_project
-                       elsif valid_standard_project?(name)
-                         project(name)
                        else
-                         # This branch should never be reached,
-                         # but just in case ...
-                         raise NO_PROJECT_FOUND_MSG
+                         # There is a name here, so this raises unless it has
+                         # a project
+                         valid_standard_project?(name)
+                         project(name)
                        end
 
         project = Tmuxinator::Project.load(project_file, options)
@@ -279,7 +288,7 @@ module Tmuxinator
           raise "Project #{name} doesn't exist."
         end
 
-        project.validate!
+        project.validate!(project_file)
       end
 
       # Deprecated methods: ignore the 1st, use the 2nd
@@ -288,6 +297,16 @@ module Tmuxinator
       alias :project_in_local :local_project
 
       private
+
+      # The lines of a session list. In the C locale, tmux before 2.6 lists
+      # UTF-8 names that Ruby reads as invalid US-ASCII. Bytes that are not
+      # UTF-8 either become NUL, which no name contains.
+      def session_lines(list)
+        unless list.valid_encoding?
+          list = list.dup.force_encoding(Encoding::UTF_8).scrub("\0")
+        end
+        list.split("\n")
+      end
 
       # What +command+ says its version is, such as "3.4" or "master"
       def reported_version(command)
@@ -352,15 +371,31 @@ module Tmuxinator
         "#{File.dirname(__FILE__)}/assets/#{asset}"
       end
 
-      # The first pathname of the project named 'name' found while
-      # recursively searching 'directory'
-      def project_in(directory, name)
-        return nil if String(directory).empty?
+      # Prefer an exact match across these folders. For a lookup, keep the
+      # first matching file name as a fallback. New and copy need exact names.
+      def project_in(folders, name, exact: false)
+        fallback = nil
+        folders.each do |directory|
+          next if String(directory).empty?
 
-        projects = Dir.glob("#{directory}/**/*.{yml,yaml}").sort
-        projects.detect do |project|
-          !File.directory?(project) && File.basename(project, ".*") == name
+          project_files(directory).each do |path|
+            return path if relative_name(path, directory) == name
+            next if exact || fallback
+
+            fallback = path if File.basename(path, ".*") == name
+          end
         end
+        fallback
+      end
+
+      # Sorted pathnames of all project files in 'directory' and its sub-folders
+      def project_files(directory)
+        Dir.glob("#{directory}/**/*.{yml,yaml}").sort.
+          reject { |path| File.directory?(path) }
+      end
+
+      def relative_name(path, directory)
+        path.delete_prefix("#{directory}/").delete_suffix(File.extname(path))
       end
     end
   end

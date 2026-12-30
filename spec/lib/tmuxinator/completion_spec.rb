@@ -47,31 +47,49 @@ describe "Bash completion" do
   # would pass on for each candidate. As readline does, a candidate replaces
   # what follows an open quote, which is then closed. A word that mixes quotes
   # is replaced only in part, which this does not model: nothing may be offered
-  # for one.
-  def complete(*words, setup: "")
+  # for one. With readline_word, the replies cover only the text to insert.
+  def complete(*words, setup: "", readline_word: nil)
     code = <<-'BASH'
       tmuxinator() {
         case "$1" in
           commands) printf '%s\n' new start ;;
-          completions) if [[ $2 == start ]]; then printf '%s\n' "$PROJECTS"; fi ;;
+          completions)
+            case "$2" in
+              start|delete|rm|d) printf '%s\n' "$PROJECTS" ;;
+            esac
+            ;;
         esac
       }
       source "$SCRIPT"
       COMP_WORDS=(tmuxinator "$@")
       COMP_CWORD=$#
-      _tmuxinator
+      if [[ ${READLINE_WORD+x} ]]; then
+        _tmuxinator tmuxinator "$READLINE_WORD" "${COMP_WORDS[COMP_CWORD-1]}"
+      else
+        _tmuxinator
+      fi
       last=${COMP_WORDS[COMP_CWORD]}
       case $last in [\"\']*) quote=${last:0:1} ;; *) quote= ;; esac
       for reply in ${COMPREPLY[@]+"${COMPREPLY[@]}"}; do
         eval "printf '%s\n' $quote$reply$quote"
       done
     BASH
+    env = {
+      "PROJECTS" => projects.join("\n"),
+      "SCRIPT" => script,
+      "READLINE_WORD" => readline_word
+    }
     output, status = Open3.capture2(
-      { "PROJECTS" => projects.join("\n"), "SCRIPT" => script },
+      env,
       "bash", "--norc", "--noprofile", "-c", "#{setup}\n#{code}", "bash", *words
     )
     expect(status).to be_success
     output.force_encoding(Encoding::UTF_8).split("\n")
+  end
+
+  it "offers nothing when completing the command word itself" do
+    expect(complete(setup: "exec 2>&1")).to eq([])
+    expect(complete(setup: "set -eu; exec 2>&1")).to eq([])
   end
 
   it "offers commands and project names as written" do
@@ -81,6 +99,56 @@ describe "Bash completion" do
 
   it "offers project names as written after a command" do
     expect(complete("start", "")).to eq(projects)
+  end
+
+  it "offers further project names only after delete and its aliases" do
+    ["delete", "rm", "d"].each do |command|
+      expect(complete(command, "plain", "pl")).to eq(["plain"])
+    end
+    expect(complete("start", "plain", "pl")).to eq([])
+  end
+
+  context "with project names that contain a colon" do
+    let(:projects) { ["web:prod", "my app:prod"] }
+
+    it "offers the part after a colon in the first project name after start" do
+      expect(complete("start", "web:", readline_word: "")).to eq(["prod"])
+      expect(complete("start", "web:p", readline_word: "p", setup: "set -eu")).
+        to eq(["prod"])
+      expect(complete("start", '"web:p', readline_word: "web:p")).
+        to eq(["web:prod"])
+      expect(complete("start", "web:p", readline_word: "web:p")).
+        to eq(["web:prod"])
+    end
+
+    it "offers the part after a colon in the first word" do
+      expect(complete("web:", readline_word: "")).to eq(["prod"])
+    end
+
+    it "offers the part after a colon in a name with a space" do
+      expect(complete("start", 'my\ app:p', readline_word: "p")).to eq(["prod"])
+    end
+  end
+
+  context "with a redirection after delete" do
+    let(:projects) { ["alpha"] }
+
+    it "enables default file completion for a redirection target" do
+      setup = 'compopt() { printf "%s\n" "$@"; }'
+
+      expect(complete("delete", "<", "./config/my", setup: setup)).
+        to eq(["-o", "default"])
+    end
+
+    it "leaves redirection targets to file completion" do
+      ["delete", "rm", "d"].each do |command|
+        [">", ">>", "<", ">|", "&>"].each do |operator|
+          expect(complete(command, operator, "al", readline_word: "al")).
+            to eq([])
+        end
+        expect(complete(command, "2", ">", "al", readline_word: "al")).to eq([])
+      end
+    end
   end
 
   def read_bash_prompt(output)
@@ -94,8 +162,8 @@ describe "Bash completion" do
   end
 
   # Readline performs file completion and inserts the resulting text into the
-  # command line. Check which arguments Bash executes after Tab and Enter.
-  it "completes project config paths in an interactive Bash session" do
+  # command line. Check that Bash opens the redirect and passes the arguments.
+  it "completes config and redirect paths in an interactive Bash session" do
     Dir.mktmpdir do |dir|
       paths = ["config/my project.yml", "home/my.yml", "onlydir/inside.yml"]
       paths.each do |path|
@@ -122,6 +190,7 @@ describe "Bash completion" do
         config = "./config/my project.yml"
         home_config = File.join(env.fetch("HOME"), "my.yml")
         {
+          "delete < ./config/my\t" => "<delete>",
           "start -p ./config/my\t" => "<start><-p><#{config}>",
           "stop --project-config ./config/my\\ p\t" =>
             "<stop><--project-config><#{config}>",
@@ -245,7 +314,7 @@ describe "Bash completion" do
     end
   end
 
-  # An unquoted words[0] is a file name pattern
+  # An unquoted array element would be a file name pattern
   ["failglob", "nullglob"].each do |option|
     it "completes an argument with #{option} set" do
       setup = "shopt -s #{option}"
@@ -260,6 +329,8 @@ describe "Bash completion" do
     expect(complete("pl", setup: setup)).to eq(["plain"])
     expect(complete("start", "pl", setup: setup)).to eq(["plain"])
     expect(complete("start", "none", setup: setup)).to eq([])
+    expect(complete("delete", "plain", "pl", setup: setup)).to eq(["plain"])
+    expect(complete("start", "plain", "pl", setup: setup)).to eq([])
   end
 end
 
@@ -268,6 +339,13 @@ describe "Zsh completion" do
 
   let(:script) do
     File.expand_path("../../../completion/tmuxinator.zsh", __dir__)
+  end
+  let(:completion_setup) do
+    <<~'ZSH'
+      fpath=("$DIR" $fpath)
+      autoload -Uz compinit
+      compinit -D -u
+    ZSH
   end
 
   before do
@@ -287,10 +365,11 @@ describe "Zsh completion" do
   end
 
   # Types the line and Tab in an interactive Zsh, and returns the command line
-  def complete(line)
+  def complete(line, files: [])
     Dir.mktmpdir do |dir|
       FileUtils.cp(script, File.join(dir, "_tmuxinator"))
-      File.write(File.join(dir, "rc"), <<~'ZSH')
+      files.each { |name| File.write(File.join(dir, name), "") }
+      rc = <<~'ZSH'
         PS1='READY> '
         unset zle_bracketed_paste
         tmuxinator() {
@@ -298,21 +377,21 @@ describe "Zsh completion" do
             commands)
               print -rl -- 'new:Create it' 'start:Start it' 'stop:Stop it' ;;
             completions)
-              print -rl -- alpha web:prod 'back\slash' ;;
+              # Like the real command, accept exactly one argument
+              (( $# == 2 )) && print -rl -- alpha web:prod 'back\slash' ;;
           esac
         }
-        fpath=("$DIR" $fpath)
-        autoload -Uz compinit
-        compinit -D -u
         show() { print -r -- "<<$BUFFER>>"; BUFFER=; }
         zle -N show
         bindkey '^X' show
         bindkey '^I' complete-word
       ZSH
+      File.write(File.join(dir, "rc"), rc + completion_setup)
 
       env = { "DIR" => dir, "TERM" => "dumb" }
       completed = nil
-      with_interactive_shell(env, "zsh", "-f", "-i") do |output, input|
+      zsh = ["zsh", "-f", "-i"]
+      with_interactive_shell(env, *zsh, chdir: dir) do |output, input|
         input.puts('. "$DIR/rc"')
         read_zsh_until(output, /READY> /)
         input.write("#{line}\t\cX")
@@ -337,5 +416,59 @@ describe "Zsh completion" do
   it "completes project names after the aliases of stop and delete" do
     expect(complete("tmuxinator st al")).to eq("tmuxinator st alpha ")
     expect(complete("tmuxinator d al")).to eq("tmuxinator d alpha ")
+  end
+
+  it "completes project config paths for -p and --project-config" do
+    {
+      "tmuxinator start -p ./pro" => "tmuxinator start -p ./project.yml ",
+      "tmuxinator s -p ./pro" => "tmuxinator s -p ./project.yml ",
+      "tmuxinator stop -p ./pro" => "tmuxinator stop -p ./project.yml ",
+      "tmuxinator st -p ./pro" => "tmuxinator st -p ./project.yml ",
+      "tmuxinator debug -p ./pro" => "tmuxinator debug -p ./project.yml ",
+      "tmuxinator start --project-config ./pro" =>
+        "tmuxinator start --project-config ./project.yml ",
+      "tmuxinator start --project-config=./pro" =>
+        "tmuxinator start --project-config=./project.yml "
+    }.each do |line, expected|
+      expect(complete(line, files: ["project.yml"])).to eq(expected)
+    end
+  end
+
+  it "completes further project names only after delete and its aliases" do
+    expect(complete("tmuxinator delete alpha we")).
+      to eq("tmuxinator delete alpha web:prod ")
+    expect(complete("tmuxinator rm alpha we")).
+      to eq("tmuxinator rm alpha web:prod ")
+    expect(complete("tmuxinator start alpha we")).
+      to eq("tmuxinator start alpha we")
+    ["copy", "open", "edit"].each do |command|
+      expect(complete("tmuxinator #{command} al")).
+        to eq("tmuxinator #{command} alpha ")
+      line = "tmuxinator #{command} alpha we"
+      expect(complete(line)).to eq(line)
+    end
+  end
+
+  context "with the Bash script loaded via bashcompinit" do
+    let(:script) do
+      File.expand_path("../../../completion/tmuxinator.bash", __dir__)
+    end
+    let(:completion_setup) do
+      <<~'ZSH'
+        autoload -Uz compinit bashcompinit
+        compinit -D -u
+        bashcompinit
+        source "$DIR/_tmuxinator"
+      ZSH
+    end
+
+    it "completes a project name after debug" do
+      expect(complete("tmuxinator debug al")).to eq("tmuxinator debug alpha ")
+    end
+
+    it "completes further project names after delete" do
+      expect(complete("tmuxinator delete alpha we")).
+        to eq("tmuxinator delete alpha web:prod ")
+    end
   end
 end

@@ -52,8 +52,7 @@ module Tmuxinator
     remove_command :tree, undefine: false if all_commands.key?("tree")
     map.delete_if { |_, command| command.to_s == "tree" }
 
-    package_name "tmuxinator" \
-      unless Gem::Version.create(Thor::VERSION) < Gem::Version.create("0.18")
+    package_name "tmuxinator"
 
     desc "commands", COMMANDS[:commands]
 
@@ -72,7 +71,8 @@ module Tmuxinator
     desc "completions [arg1 arg2]", COMMANDS[:completions]
 
     def completions(arg)
-      if %w(start stop edit open copy delete).include?(arg)
+      command = self.class.map.fetch(arg, arg).to_s
+      if %w(start stop edit open copy delete debug).include?(command)
         configs = Tmuxinator::Config.configs
         say configs.join("\n")
       end
@@ -99,7 +99,7 @@ module Tmuxinator
       if session
         new_project_with_session(name, session)
       else
-        new_project(name)
+        new_project(name, exact: true)
       end
     end
 
@@ -147,8 +147,9 @@ module Tmuxinator
     end
 
     no_commands do
-      def new_project(name)
-        project_file = find_project_file(name, local: options[:local])
+      def new_project(name, exact: false)
+        project_file = find_project_file(name, local: options[:local],
+                                               exact: exact)
         open_in_editor(project_file) || doctor
       end
 
@@ -165,8 +166,8 @@ module Tmuxinator
 
       def new_project_with_session(name, session)
         if Tmuxinator::Config.version < 1.6
-          raise "Creating projects from sessions is unsupported\
-            for tmux version 1.5 or lower."
+          exit! "Creating projects from sessions is unsupported " \
+                "for tmux version 1.5 or lower."
         end
 
         # Names and paths may contain spaces and newlines, so separate fields
@@ -178,15 +179,17 @@ module Tmuxinator
           "\#{window_index}", "#W", "\#{window_layout}", "\#{window_active}",
           "\#{pane_current_path}"
         )
+        # A bare name can select a window in the current session instead.
+        target = session.match?(/:|\A[@%]/) ? session : "#{session}:"
         panes, s1 = capture_session_list(
-          "list-panes -s", session, separator, terminator,
+          "list-panes -s", target, separator, terminator,
           "\#{window_index}", "\#{pane_current_path}"
         )
         tmux_options, s2 = capture_tmux("show-options", "-t",
-                                        tmux_target(session))
+                                        tmux_target(target))
 
         unless !session.empty? && [s0, s1, s2].all?(&:success?)
-          raise "Session '#{session}' doesn't exist."
+          exit! "Session '#{session}' doesn't exist."
         end
 
         project_root = captured_default_path(tmux_options)
@@ -220,13 +223,11 @@ module Tmuxinator
           end
         }
 
-        path = config_path(name, local: options[:local])
+        path = config_path(name, local: options[:local], exact: true)
         confirm_overwrite(path) unless options[:force]
-        File.open(path, "w") do |f|
-          # Project files are evaluated as ERB on load, so write each opening
-          # tag in the captured values as an expression that renders it back.
-          f.write(YAML.dump(yaml).gsub("<%", "<%= '<%' %>"))
-        end
+        # Project files are evaluated as ERB on load, so write each opening
+        # tag in the captured values as an expression that renders it back.
+        write_project_file(path, YAML.dump(yaml).gsub("<%", "<%= '<%' %>"))
       end
 
       # Thor asks with Ruby's line editor, which writes cursor control codes
@@ -297,8 +298,8 @@ module Tmuxinator
         "cd #{path.shellescape}"
       end
 
-      def find_project_file(name, local: false)
-        path = config_path(name, local: local)
+      def find_project_file(name, local: false, exact: false)
+        path = config_path(name, local: local, exact: exact)
         if File.exist?(path)
           path
         else
@@ -306,19 +307,31 @@ module Tmuxinator
         end
       end
 
-      def config_path(name, local: false)
+      def config_path(name, local: false, exact: false)
         if local
           Tmuxinator::Config::LOCAL_DEFAULTS[0]
+        elsif exact
+          Tmuxinator::Config.project(name, exact: true)
         else
-          Tmuxinator::Config.default_project(name)
+          Tmuxinator::Config.project(name)
         end
       end
 
       def generate_project_file(name, path, local: false)
         config = Tmuxinator::Config.default_or_sample
-        erb = Tmuxinator::Project.render_template(config, binding)
-        File.open(path, "w") { |f| f.write(erb) }
+        erb = begin
+          Tmuxinator::Project.render_template(config, binding)
+        rescue SyntaxError
+          exit! "Failed to parse config file: #{config}: ERB syntax error"
+        end
+        write_project_file(path, erb)
         path
+      end
+
+      def write_project_file(path, contents)
+        File.open(path, "w") { |file| file.write(contents) }
+      rescue SystemCallError => e
+        exit! "Can't write #{path}: #{SystemCallError.new(e.errno).message}"
       end
 
       def create_project(project_options = {})
@@ -375,12 +388,9 @@ module Tmuxinator
       end
 
       def warn_unsupported_version(suppress_flag, project = nil)
-        show_version_warning if version_warning?(suppress_flag, project)
-      end
+        return unless version_warning?(suppress_flag, project)
 
-      def show_version_warning
         say Tmuxinator::TmuxVersion::UNSUPPORTED_VERSION_MSG, :red
-        show_continuation_prompt
       end
 
       def show_continuation_prompt
@@ -401,6 +411,18 @@ module Tmuxinator
           !Tmuxinator::Config.exist?(name: word)
       end
 
+      def custom_session_name
+        name = options[:name]
+        # Not nil, which "--no-name" gives: that asks for the project's own name
+        # With --append the name is not used
+        if name == "" && !options[:append]
+          raise Thor::MalformattedArgumentError,
+                "No value provided for option '--name'"
+        end
+
+        name
+      end
+
       def start_params(name = nil, *args)
         # project-config takes precedence over a named project in the case that
         # both are provided.
@@ -412,7 +434,7 @@ module Tmuxinator
         {
           args: args,
           attach: options[:attach],
-          custom_name: options[:name],
+          custom_name: custom_session_name,
           name: name,
           project_config: options["project-config"],
           append: options["append"],
@@ -427,6 +449,7 @@ module Tmuxinator
                              aliases: "-a",
                              desc: "Attach to tmux session after creation."
       method_option :name, aliases: "-n",
+                           lazy_default: "",
                            desc: "Give the session a different name"
       method_option :append, type: :boolean,
                              desc: "Appends the project windows and panes in " \
@@ -462,6 +485,7 @@ module Tmuxinator
     desc "stop [PROJECT] [ARGS]", COMMANDS[:stop]
     map "st" => :stop
     method_option :name, aliases: "-n",
+                         lazy_default: "",
                          desc: "Stop the session started with this name"
     method_option "project-config", aliases: "-p",
                                     desc: "Path to project config file"
@@ -487,7 +511,7 @@ module Tmuxinator
 
       params = {
         args: args,
-        custom_name: options[:name],
+        custom_name: custom_session_name,
         name: name,
         project_config: options["project-config"]
       }
@@ -501,7 +525,15 @@ module Tmuxinator
                               default: false,
                               aliases: "-y",
                               desc: "Skip confirmation"
+    method_option :help, type: :boolean,
+                         aliases: ["-h"],
+                         desc: "Display usage information"
     def stop_all
+      if options[:help]
+        help("stop-all")
+        return
+      end
+
       # This runs nothing that a project file defines, so that a project that
       # is not running is not run before the confirmation prompt
       projects = Project.active
@@ -518,7 +550,7 @@ module Tmuxinator
         return unless yes?("Are you sure? (n/y)")
       end
 
-      Project.stop_all(projects.map(&:first))
+      exit(1) if Project.stop_all(projects.map(&:first))
     end
 
     desc "local [ARGS]", COMMANDS[:local]
@@ -577,17 +609,22 @@ module Tmuxinator
         unless Tmuxinator::Config.exist?(name: existing)
 
       existing_config_path = Tmuxinator::Config.project(existing)
-      new_config_path = Tmuxinator::Config.project(new)
+      new_config_path = Tmuxinator::Config.project(new, exact: true)
 
       # copy_file would truncate the file before reading it
       exit!("Can't copy #{existing} to #{new}, they are the same file!") \
         if File.identical?(existing_config_path, new_config_path)
 
-      new_exists = Tmuxinator::Config.exist?(name: new)
+      new_exists = Tmuxinator::Config.exist?(path: new_config_path)
       question = "#{new} already exists, would you like to overwrite it?"
       if !new_exists || yes?(question, :red)
-        say "Overwriting #{new}" if Tmuxinator::Config.exist?(name: new)
-        FileUtils.copy_file(existing_config_path, new_config_path)
+        say "Overwriting #{new}" if new_exists
+        begin
+          FileUtils.copy_file(existing_config_path, new_config_path)
+        rescue SystemCallError => e
+          reason = SystemCallError.new(e.errno).message
+          exit! "Can't copy #{existing} to #{new}: #{reason}"
+        end
       end
 
       open_in_editor(new_config_path)
@@ -628,8 +665,16 @@ module Tmuxinator
 
     desc "implode", COMMANDS[:implode]
     map "i" => :implode
+    method_option :help, type: :boolean,
+                         aliases: ["-h"],
+                         desc: "Display usage information"
 
     def implode
+      if options[:help]
+        help("implode")
+        return
+      end
+
       if yes?("Are you sure you want to delete all tmuxinator configs?", :red)
         Tmuxinator::Config.directories.each do |directory|
           FileUtils.remove_dir(directory)
@@ -657,11 +702,13 @@ module Tmuxinator
         return
       end
 
+      configs = Tmuxinator::Config.config_file_basenames
       say "tmuxinator projects:"
-      configs = Tmuxinator::Config.configs(
-        active: options[:active],
-        stored_names: true
-      )
+      unless options[:active].nil?
+        # The projects that stop-all would stop, found without running ERB
+        active = Project.active.map(&:first)
+        configs = options[:active] ? configs & active : configs - active
+      end
       if options[:newline]
         say configs.join("\n")
       else
@@ -671,14 +718,30 @@ module Tmuxinator
 
     desc "version", COMMANDS[:version]
     map %w[-v --version] => :version
+    method_option :help, type: :boolean,
+                         aliases: ["-h"],
+                         desc: "Display usage information"
 
     def version
+      if options[:help]
+        help("version")
+        return
+      end
+
       say "tmuxinator #{Tmuxinator::VERSION}"
     end
 
     desc "doctor", COMMANDS[:doctor]
+    method_option :help, type: :boolean,
+                         aliases: ["-h"],
+                         desc: "Display usage information"
 
     def doctor
+      if options[:help]
+        help("doctor")
+        return
+      end
+
       say "Checking if tmux is installed ==> "
       yes_no Tmuxinator::Doctor.installed?
 
@@ -698,7 +761,7 @@ module Tmuxinator
     # - ::start has a different purpose from #start and hence a different
     # signature
     def self.bootstrap(args = [])
-      name = args[0] || nil
+      name = args[0]
       if args.empty? && Tmuxinator::Config.local?
         Tmuxinator::Cli.new.local
       elsif name && implicit_start?(name)
@@ -716,6 +779,9 @@ module Tmuxinator
 
       !Tmuxinator::Config.local_project.nil? &&
         (word == "." || !thor_command?(word))
+    rescue Thor::Error => e
+      # Raised before Thor runs, which would report it
+      Util.abort_with(e.message)
     end
 
     # Whether Thor reads the word as a command, an alias or a shortened form of

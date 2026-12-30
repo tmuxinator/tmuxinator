@@ -7,20 +7,12 @@ describe Tmuxinator::Util do
 
   describe "#current_session_name" do
     def with_env(key, value)
-      had_key = ENV.key?(key)
       original = ENV[key]
-      if value.nil?
-        ENV.delete(key)
-      else
-        ENV[key] = value
-      end
+      # Assigning nil removes the variable
+      ENV[key] = value
       yield
     ensure
-      if had_key
-        ENV[key] = original
-      else
-        ENV.delete(key)
-      end
+      ENV[key] = original
     end
 
     context "when TMUX is not set" do
@@ -122,40 +114,50 @@ describe Tmuxinator::Util do
     context "when tmux says that the server is too old" do
       let(:error) { "server version is too old for client" }
 
-      # A tmux command that answers "-V" with +version+
-      def read_old_server(version)
-        read("echo '#{error}' >&2", tmux: "echo '#{version}' #", quiet: true)
-      end
-
-      [
-        "tmux 3.2", "tmux 3.2a", "tmux 3.4", "tmux 3.5a", "tmux next-3.5",
-        "tmux openbsd-7.6", ""
-      ].each do |version|
-        it "stops when the client is #{version.inspect}" do
-          message = format(described_class::OLD_SERVER_MSG,
-                           "echo '#{version}' #")
+      [0, 1].each do |code|
+        it "stops when tmux exits with #{code}" do
+          message = format(described_class::OLD_SERVER_MSG, "tmux -L a")
 
           expect do
-            expect { read_old_server(version) }.to raise_error(SystemExit)
+            expect do
+              read("echo '#{error}' >&2; exit #{code}",
+                   tmux: "tmux -L a", quiet: true)
+            end.to raise_error(SystemExit)
           end.to output("#{message}\n").to_stderr
         end
       end
+    end
+  end
 
-      [
-        "tmux 2.9a", "tmux 3.1c", "tmux 3.6", "tmux 3.8a", "tmux next-3.6",
-        "tmux master"
-      ].each do |version|
-        it "carries on when the client is #{version.inspect}" do
-          expect { read_old_server(version) }.
-            not_to output.to_stderr_from_any_process
-        end
-      end
+  describe ".read_tmux with stderr closed" do
+    it "returns the output and status when forwarding ordinary stderr fails" do
+      stderr = STDERR # rubocop:disable Style/GlobalStdStream
+      expect(stderr).to receive(:write).with("oops\n").and_raise(Errno::EPIPE)
+      command = "echo one; echo oops >&2; exit 3"
 
-      it "still passes the message on" do
-        expect do
-          read("echo '#{error}' >&2", tmux: "echo 'tmux 3.8a' #")
-        end.to output("#{error}\n").to_stderr_from_any_process
-      end
+      output, status = described_class.read_tmux(command)
+
+      expect(output).to eq("one\n")
+      expect(status.exitstatus).to eq(3)
+    end
+
+    it "keeps the failure status when the server is too old" do
+      allow(Kernel).to receive(:abort).and_raise(Errno::EPIPE)
+      error = described_class::TOO_OLD_SERVER
+
+      expect { described_class.read_tmux("echo '#{error}' >&2") }.
+        to raise_error(SystemExit) { |e| expect(e.status).to eq 1 }
+    end
+  end
+
+  describe ".exit!" do
+    let(:util) { Object.new.extend(described_class) }
+
+    it "keeps the failure status when stderr is closed" do
+      allow(Kernel).to receive(:abort).and_raise(Errno::EPIPE)
+
+      expect { util.exit!("boom") }.
+        to raise_error(SystemExit) { |e| expect(e.status).to eq 1 }
     end
   end
 end

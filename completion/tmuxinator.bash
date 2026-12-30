@@ -1,11 +1,14 @@
 _tmuxinator() {
     COMPREPLY=()
-    local word
+    local word previous="" current
     word="${COMP_WORDS[COMP_CWORD]}"
+    if [[ $COMP_CWORD -gt 0 ]]; then
+        previous=${COMP_WORDS[COMP_CWORD-1]-}
+    fi
+    current=${2-$word}
 
     case ${COMP_WORDS[1]-} in
         start|s|stop|st|debug)
-            local previous=${COMP_WORDS[COMP_CWORD-1]-}
             if [[ $word == --project-config=* && ${2-} == --project-config=* ]]; then
                 # Without '=' in COMP_WORDBREAKS, Readline replaces the whole option.
                 word=${word#*=}
@@ -17,12 +20,17 @@ _tmuxinator() {
                     $previous == --project-config ||
                     ( ( $previous == = || $previous == '="' || $previous == "='" ) &&
                       ${COMP_WORDS[COMP_CWORD-2]-} == --project-config ) ]]; then
-                # Let Readline preserve tilde expansion and continue through directories.
-                if type -t compopt >/dev/null; then
-                    compopt -o default 2>/dev/null || :
-                fi
+                _tmuxinator_complete_files
                 return 0
             fi
+            ;;
+        delete|rm|d)
+            case $previous in
+                '>'|'>>'|'<'|'>|'|'&>'|'&>>'|'<>'|'<<'|'<<-'|'<<<'|'<&'|'>&')
+                    _tmuxinator_complete_files
+                    return 0
+                    ;;
+            esac
             ;;
     esac
 
@@ -32,13 +40,19 @@ _tmuxinator() {
 
         _tmuxinator_reply "$commands"
         _tmuxinator_reply "$projects"
-    elif [ "$COMP_CWORD" -eq 2 ]; then
-        local words
-        words=("${COMP_WORDS[@]}")
-        unset "words[0]" "words[$COMP_CWORD]"
+    elif [ "$COMP_CWORD" -eq 2 ] ||
+         [[ $COMP_CWORD -gt 2 && ( ${COMP_WORDS[1]-} == delete ||
+            ${COMP_WORDS[1]-} == rm || ${COMP_WORDS[1]-} == d ) ]]; then
         local completions
-        completions=$(tmuxinator completions "${words[@]}")
+        completions=$(tmuxinator completions "${COMP_WORDS[1]}")
         _tmuxinator_reply "$completions"
+    fi
+}
+
+_tmuxinator_complete_files() {
+    # Let Readline preserve tilde expansion and continue through directories.
+    if type compopt >/dev/null 2>&1; then
+        compopt -o default 2>/dev/null || :
     fi
 }
 
@@ -47,7 +61,7 @@ _tmuxinator() {
 # and elsewhere they are escaped here. compgen would expand them, and printf %q
 # may rewrite a whole name as $'...', which readline cannot extend.
 _tmuxinator_reply() {
-    local name quoted prefix open="" char i
+    local name quoted prefix retained="" open="" char i
     # what the shell reads anywhere in an unquoted word
     local special=$' \t!"$&\'()*;<>?[\\]`{|}'
     # what does not stand for itself within one kind of quote or the other
@@ -65,18 +79,24 @@ _tmuxinator_reply() {
             # also drops a lone one at the end, which readline leaves when the
             # names go on with different escaped characters, and then fails
             IFS= read prefix <<< "$word" || :
+            # Bash 3 keeps the whole word but Readline may replace only the
+            # part after a colon. Decode the part Readline keeps, too.
+            if [[ $word == *:"$current" ]]; then
+                IFS= read retained <<< "${word%"$current"}" || :
+            fi
             ;;
     esac
 
     while IFS= read -r name; do
         if [[ ! $name || $name != "$prefix"* ]]; then continue; fi
+        name=${name#"$retained"}
         if [[ $open ]]; then
             if [[ $name == $unsafe ]]; then continue; fi
             quoted=$name
         else
             quoted=""
             for (( i = 0; i < ${#name}; i++ )); do
-                char=${name:i:1}
+                char=${name:$i:1}
                 if [[ $special == *"$char"* || $i$char == 0[~#] ]]; then
                     quoted+=\\
                 fi
@@ -87,7 +107,7 @@ _tmuxinator_reply() {
     done <<< "$1"
 }
 
-if type -t compopt >/dev/null; then
+if type compopt >/dev/null 2>&1; then
     complete -F _tmuxinator tmuxinator
 else
     # Bash 3 can only enable the Readline fallback for the whole command.
