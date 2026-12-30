@@ -32,7 +32,9 @@ _tmuxinator() {
 
         _tmuxinator_reply "$commands"
         _tmuxinator_reply "$projects"
-    elif [ "$COMP_CWORD" -eq 2 ]; then
+    elif [ "$COMP_CWORD" -eq 2 ] ||
+         [[ $COMP_CWORD -gt 2 && ( ${COMP_WORDS[1]-} == delete ||
+            ${COMP_WORDS[1]-} == rm || ${COMP_WORDS[1]-} == d ) ]]; then
         local completions
         completions=$(tmuxinator completions "${COMP_WORDS[1]}")
         _tmuxinator_reply "$completions"
