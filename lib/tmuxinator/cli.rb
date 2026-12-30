@@ -319,7 +319,11 @@ module Tmuxinator
 
       def generate_project_file(name, path, local: false)
         config = Tmuxinator::Config.default_or_sample
-        erb = Tmuxinator::Project.render_template(config, binding)
+        erb = begin
+          Tmuxinator::Project.render_template(config, binding)
+        rescue SyntaxError
+          exit! "Failed to parse config file: #{config}: ERB syntax error"
+        end
         write_project_file(path, erb)
         path
       end
@@ -694,8 +698,8 @@ module Tmuxinator
         return
       end
 
-      say "tmuxinator projects:"
       configs = Tmuxinator::Config.config_file_basenames
+      say "tmuxinator projects:"
       unless options[:active].nil?
         # The projects that stop-all would stop, found without running ERB
         active = Project.active.map(&:first)
@@ -771,6 +775,9 @@ module Tmuxinator
 
       !Tmuxinator::Config.local_project.nil? &&
         (word == "." || !thor_command?(word))
+    rescue Thor::Error => e
+      # Raised before Thor runs, which would report it
+      Util.abort_with(e.message)
     end
 
     # Whether Thor reads the word as a command, an alias or a shortened form of

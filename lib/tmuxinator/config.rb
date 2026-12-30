@@ -62,6 +62,9 @@ module Tmuxinator
 
         FileUtils::mkdir_p(environment) unless File.directory?(environment)
         environment
+      rescue SystemCallError => e
+        reason = SystemCallError.new(e.errno).message
+        raise Thor::Error, "Can't create #{environment}: #{reason}"
       end
 
       def environment?
