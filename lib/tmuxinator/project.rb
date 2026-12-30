@@ -58,7 +58,8 @@ module Tmuxinator
     # pane, "=", "@", "+" and "-" change what follows, and some words mean a
     # window by its place. tmux may also store "#" or "\\" in another form.
     MISREAD_WINDOW_NAME =
-      /[.#\\]|\A[=@+-]|\A(?:[!^$]|\{(?:start|last|end|next|previous)\})\z/.
+      /[.#\\]|\A(?:[=@+-]|\{(?:best|exact)\})|
+       \A(?:[!^$]|\{(?:start|last|end|next|previous|current)\})\z/x.
       freeze
 
     # A word that a shell takes as it is, but for "~". It has no variables, as
@@ -933,8 +934,8 @@ module Tmuxinator
       return false unless name?
 
       session = name.shellsplit.join
-      special = session.start_with?("=", "@", "%") ||
-                ["~", "{marked}", "{mouse}"].include?(session) ||
+      special = session.start_with?("=", "@", "%", "{exact}") ||
+                %w[~ {marked} {mouse} {active} {current}].include?(session) ||
                 session.include?("\\") || stored_form(session).include?("\\")
       special && server_version >= 2.1
     end
