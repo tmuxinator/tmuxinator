@@ -2154,6 +2154,45 @@ describe Tmuxinator::Cli do
     end
   end
 
+  describe "listing projects by the name in their file" do
+    around do |example|
+      Dir.mktmpdir do |dir|
+        @config_dir = dir
+        example.run
+      end
+    end
+
+    before do
+      allow(Tmuxinator::Config).to receive_messages(
+        directories: [@config_dir], xdg: @config_dir,
+        active_sessions: ["a_b", "api", "plain"], server_version: 3.4
+      )
+      {
+        "a.b" => "name: precious\n",
+        "erb" => "<% raise 'ERB was rendered' %>\nname: api\n",
+        "myapp" => "name: api\n",
+        "plain" => "name: plain\n"
+      }.each do |name, content|
+        File.write(File.join(@config_dir, "#{name}.yml"), content)
+      end
+      expect(Tmuxinator::Project).not_to receive(:render_template)
+    end
+
+    it "lists as active what stop-all would stop" do
+      out, = capture_io { cli.start(%w[list --active --newline]) }
+
+      expect(out).to eq("tmuxinator projects:\nmyapp\nplain\n")
+      expect(out.lines(chomp: true).drop(1)).
+        to match_array(Tmuxinator::Project.active.map(&:first))
+    end
+
+    it "lists the others as not active" do
+      out, = capture_io { cli.start(%w[list --no-active --newline]) }
+
+      expect(out).to eq("tmuxinator projects:\na.b\nerb\n")
+    end
+  end
+
   describe "reporting projects skipped because of ERB" do
     let(:erb) { "<% raise 'ERB was rendered' %>\n" }
     let(:warning) do

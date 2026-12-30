@@ -1,0 +1,1 @@
+- Make `list --active` use the `name:` in a project file, as `stop-all` does
