@@ -682,11 +682,58 @@ module Tmuxinator
         return
       end
 
-      if yes?("Are you sure you want to delete all tmuxinator configs?", :red)
-        Tmuxinator::Config.directories.each do |directory|
-          FileUtils.remove_dir(directory)
+      directories = Tmuxinator::Config.directories
+      if directories.empty?
+        say "No tmuxinator projects to delete."
+        return
+      end
+
+      locations = directories.map(&:inspect).join(", ")
+      question = "Delete all listed tmuxinator project files in #{locations}?"
+      return unless yes?(question, :red)
+
+      directories.each { |directory| implode_directory(directory) }
+      say "Deleted all listed tmuxinator projects."
+    end
+
+    no_commands do
+      def implode_directory(directory)
+        # A trailing slash or /. would cause the symlink check to follow it.
+        normalized = directory.b.sub(%r{(?<=.)(?:/+\.)*/*\z}, "")
+        directory = normalized.force_encoding(directory.encoding)
+        return FileUtils.rm(directory) if File.symlink?(directory)
+        return unless File.directory?(directory)
+
+        # Resolve .. before cleanup so removing a parent cannot invalidate
+        # the remaining project paths. Check the symlink itself first.
+        directory = File.realpath(directory)
+        paths = Tmuxinator::Config.project_files(directory)
+        paths.each do |path|
+          FileUtils.rm(path)
+          remove_empty_project_parents(path, directory)
         end
-        say "Deleted all tmuxinator projects."
+        remove_empty_config_directory(directory)
+      end
+
+      def remove_empty_project_parents(path, root)
+        parent = File.dirname(path)
+        until File.identical?(parent, root)
+          break unless remove_empty_config_directory(parent)
+
+          parent = File.dirname(parent)
+        end
+      end
+
+      def remove_empty_config_directory(directory)
+        return false if File.symlink?(directory) || !File.directory?(directory)
+        return false if File.identical?(directory, ".")
+        return false unless Dir.empty?(directory)
+
+        Dir.rmdir(directory)
+        true
+      rescue SystemCallError
+        # Cleanup is optional; continue with the remaining project directories.
+        false
       end
     end
 

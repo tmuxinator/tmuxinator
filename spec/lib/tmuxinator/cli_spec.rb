@@ -2341,35 +2341,234 @@ describe Tmuxinator::Cli do
   end
 
   describe "#implode" do
+    around do |example|
+      Dir.mktmpdir do |dir|
+        @xdg = "#{dir}/xdg"
+        @home = "#{dir}/home"
+        @custom = "#{dir}/custom[config]"
+        FileUtils.mkdir_p(["#{@xdg}/nested", @home, @custom])
+        example.run
+      end
+    end
+
     before do
       ARGV.replace(["implode"])
       allow($stdin).to receive_messages(gets: "y")
+      allow(FileUtils).to receive(:rm).and_call_original
+      allow(Tmuxinator::Config).to receive_messages(
+        environment?: false, environment: "", xdg: @xdg, home: @home
+      )
+      File.write("#{@xdg}/project.yml", "name: project")
+      File.write("#{@xdg}/nested/other.yaml", "name: other")
+      File.write("#{@xdg}/nested/notes.txt", "keep me")
+      File.write("#{@home}/old.yaml", "name: old")
+      File.write("#{@custom}/custom.yml", "name: custom")
     end
 
-    it "confirms deletion of all projects" do
-      expect($stdin).to receive(:gets).and_return("y")
-      capture_io { cli.start }
+    it "names the configuration directories when asking for confirmation" do
+      out, = capture_io { cli.start }
+
+      expect(out).to include(@xdg, @home)
     end
 
-    it "deletes the configuration directory(s)" do
-      allow(Tmuxinator::Config).to receive(:directories) \
-        { [Tmuxinator::Config.xdg, Tmuxinator::Config.home] }
-      expect(FileUtils).to receive(:remove_dir).once.
-        with(Tmuxinator::Config.xdg)
-      expect(FileUtils).to receive(:remove_dir).once.
-        with(Tmuxinator::Config.home)
-      expect(FileUtils).to receive(:remove_dir).never
+    it "removes project files but preserves unrelated files" do
       capture_io { cli.start }
+
+      expect(File).not_to exist("#{@xdg}/project.yml")
+      expect(File).not_to exist("#{@xdg}/nested/other.yaml")
+      expect(File.read("#{@xdg}/nested/notes.txt")).to eq("keep me")
+      expect(File).not_to exist(@home)
+    end
+
+    it "continues when an empty configuration directory cannot be read" do
+      FileUtils.rm(["#{@xdg}/project.yml", "#{@xdg}/nested/other.yaml",
+                    "#{@xdg}/nested/notes.txt"])
+      Dir.rmdir("#{@xdg}/nested")
+      allow(Dir).to receive(:empty?).and_wrap_original do |original, directory|
+        raise Errno::EACCES if File.identical?(directory, @xdg)
+
+        original.call(directory)
+      end
+
+      capture_io { cli.start }
+
+      expect(File).to be_directory(@xdg)
+      expect(File).not_to exist("#{@home}/old.yaml")
+      expect(File).not_to exist(@home)
+    end
+
+    it "unlinks a symlinked configuration root without touching its target" do
+      target = "#{@home}-target"
+      File.rename(@home, target)
+      File.symlink(target, @home)
+      File.write("#{target}/notes.txt", "keep me")
+
+      capture_io { cli.start }
+
+      expect(File).not_to be_symlink(@home)
+      expect(File).not_to exist(@home)
+      expect(File.read("#{target}/old.yaml")).to eq("name: old")
+      expect(File.read("#{target}/notes.txt")).to eq("keep me")
+    end
+
+    it "does not follow symlinked subdirectories" do
+      target = "#{@home}-target"
+      FileUtils.mkdir_p(target)
+      File.write("#{target}/outside.yml", "name: outside")
+      link = "#{@xdg}/linked"
+      File.symlink(target, link)
+
+      capture_io { cli.start }
+
+      expect(File).to be_symlink(link)
+      expect(File.read("#{target}/outside.yml")).to eq("name: outside")
+    end
+
+    it "removes empty subdirectories and their empty configuration root" do
+      FileUtils.mkdir_p("#{@home}/a/b")
+      File.write("#{@home}/a/b/web.yml", "name: web")
+      FileUtils.mkdir_p("#{@xdg}/emptying")
+      File.write("#{@xdg}/emptying/project.yml", "name: another")
+
+      capture_io { cli.start }
+
+      expect(File).not_to exist(@home)
+      expect(File).not_to exist("#{@xdg}/emptying")
+      expect(File.read("#{@xdg}/nested/notes.txt")).to eq("keep me")
+    end
+
+    it "preserves hidden YAML and other hidden files not listed as projects" do
+      File.write("#{@xdg}/.foo.yml", "name: foo")
+      File.write("#{@xdg}/.notes", "keep me")
+      FileUtils.mkdir_p("#{@xdg}/.github/workflows")
+      File.write("#{@xdg}/.github/workflows/ci.yml", "name: CI")
+      File.write("#{@xdg}/.pre-commit-config.yaml", "repos: []")
+
+      capture_io { cli.start }
+
+      expect(File).not_to exist("#{@xdg}/project.yml")
+      expect(File.read("#{@xdg}/.foo.yml")).to eq("name: foo")
+      expect(File.read("#{@xdg}/.notes")).to eq("keep me")
+      expect(File.read("#{@xdg}/.github/workflows/ci.yml")).to eq("name: CI")
+      expect(File.read("#{@xdg}/.pre-commit-config.yaml")).to eq("repos: []")
+    end
+
+    it "preserves unrelated empty directories, including git refs" do
+      FileUtils.mkdir_p("#{@xdg}/.git/refs/heads")
+      FileUtils.mkdir_p("#{@xdg}/.git/refs/tags")
+      FileUtils.mkdir_p("#{@xdg}/unrelated/empty")
+      FileUtils.mkdir_p("#{@home}/unrelated")
+      FileUtils.mkdir_p("#{@xdg}/parent/empty")
+      File.write("#{@xdg}/parent/project.yml", "name: project")
+      FileUtils.mkdir_p("#{@xdg}/parents/child/grandchild")
+      File.write("#{@xdg}/parents/child/grandchild/web.yml", "name: web")
+
+      capture_io { cli.start }
+
+      expect(File).not_to exist("#{@xdg}/parent/project.yml")
+      expect(File).not_to exist("#{@xdg}/parents")
+      expect(File).to be_directory("#{@xdg}/.git/refs/heads")
+      expect(File).to be_directory("#{@xdg}/.git/refs/tags")
+      expect(File).to be_directory("#{@xdg}/unrelated/empty")
+      expect(File).to be_directory("#{@xdg}/parent/empty")
+      expect(File).not_to exist("#{@home}/old.yaml")
+      expect(File).to be_directory("#{@home}/unrelated")
+    end
+
+    it "keeps projects when confirmation is declined" do
+      allow($stdin).to receive(:gets).and_return("n")
+      capture_io { cli.start }
+
+      expect(File).to exist("#{@xdg}/project.yml")
+      expect(File).to exist("#{@home}/old.yaml")
     end
 
     context "$TMUXINATOR_CONFIG specified" do
-      it "only deletes projects in that directory" do
+      before do
         allow(ENV).to receive(:[]).and_call_original
-        allow(ENV).to receive(:[]).with("TMUXINATOR_CONFIG").and_return "dir"
-        allow(File).to receive(:directory?).with("dir").and_return true
-        expect(FileUtils).to receive(:remove_dir).once.with("dir")
-        expect(FileUtils).to receive(:remove_dir).never
+        allow(ENV).to receive(:[]).with("TMUXINATOR_CONFIG").and_return(@custom)
+        allow(Tmuxinator::Config).to receive(:environment?).and_call_original
+        allow(Tmuxinator::Config).to receive(:environment).and_call_original
+      end
+
+      it "unlinks a configured symlink with a trailing slash" do
+        FileUtils.rm("#{@custom}/custom.yml")
+        FileUtils.rmdir(@custom)
+        File.symlink(@home, @custom)
+        allow(ENV).to receive(:[]).with("TMUXINATOR_CONFIG").
+          and_return("#{@custom}/")
+
         capture_io { cli.start }
+
+        expect(File).not_to be_symlink(@custom)
+        expect(File.read("#{@home}/old.yaml")).to eq("name: old")
+      end
+
+      it "unlinks a configured symlink ending in /." do
+        FileUtils.rm("#{@custom}/custom.yml")
+        FileUtils.rmdir(@custom)
+        File.symlink(@home, @custom)
+        allow(ENV).to receive(:[]).with("TMUXINATOR_CONFIG").
+          and_return("#{@custom}/.")
+
+        capture_io { cli.start }
+
+        expect(File).not_to be_symlink(@custom)
+        expect(File).not_to exist(@custom)
+        expect(File.read("#{@home}/old.yaml")).to eq("name: old")
+      end
+
+      it "deletes all projects when a configured path ends in /.." do
+        FileUtils.mkdir_p("#{@custom}/x")
+        File.write("#{@custom}/x/nested.yml", "name: nested")
+        File.write("#{@custom}/z.yml", "name: last")
+        allow(ENV).to receive(:[]).with("TMUXINATOR_CONFIG").
+          and_return("#{@custom}/x/..")
+
+        capture_io { cli.start }
+
+        expect(File).not_to exist(@custom)
+        expect(File).to exist("#{@home}/old.yaml")
+      end
+
+      it "resolves .. according to the actual symlink target" do
+        target = "#{@home}/nested"
+        FileUtils.mkdir_p(target)
+        File.symlink(target, "#{@custom}/link")
+        allow(ENV).to receive(:[]).with("TMUXINATOR_CONFIG").
+          and_return("#{@custom}/link/..")
+
+        capture_io { cli.start }
+
+        expect(File).not_to exist("#{@home}/old.yaml")
+        expect(File).to be_directory(target)
+        expect(File.read("#{@custom}/custom.yml")).to eq("name: custom")
+        expect(File).to be_symlink("#{@custom}/link")
+      end
+
+      it "deletes projects in a path with invalid UTF-8 bytes" do
+        directory = "#{@custom}-\xFF".force_encoding(Encoding::UTF_8)
+        File.rename(@custom, directory.b)
+        allow(ENV).to receive(:[]).with("TMUXINATOR_CONFIG").
+          and_return(directory)
+
+        capture_io { cli.start }
+
+        expect(directory.valid_encoding?).to be(false)
+        expect(File).not_to exist(directory.b)
+        expect(File).to exist("#{@home}/old.yaml")
+      end
+
+      it "only deletes projects in that directory" do
+        File.write("#{@custom}/notes.txt", "keep me")
+        out, = capture_io { cli.start }
+
+        expect(out).to include(@custom)
+        expect(out).not_to include(@xdg, @home)
+        expect(File).not_to exist("#{@custom}/custom.yml")
+        expect(File.read("#{@custom}/notes.txt")).to eq("keep me")
+        expect(File).to exist("#{@xdg}/project.yml")
+        expect(File).to exist("#{@home}/old.yaml")
       end
     end
   end
