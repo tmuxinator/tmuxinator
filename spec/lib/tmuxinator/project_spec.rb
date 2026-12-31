@@ -1596,6 +1596,16 @@ describe Tmuxinator::Project do
       expect(project.tmux_session_argument).to eq("$3".shellescape)
     end
 
+    it "selects the startup window by index, as its name may be taken" do
+      project = appending(
+        "windows" => [{ "editor" => "vim" }, { "logs" => "vim" }],
+        "startup_window" => "logs"
+      )
+      allow(project).to receive_messages(tmux_config: {})
+
+      expect(project.startup_window.shellsplit).to eq(["$3:6"])
+    end
+
     it "asks for its name and identity once" do
       project = appending
 
@@ -1796,6 +1806,14 @@ describe Tmuxinator::Project do
 
         expect(project.startup_window.shellsplit).to eq(["s:1"])
       end
+    end
+
+    it "selects the first of several windows with the same name" do
+      windows = ["logs", "web", "web"].map { |name| { name => "vim" } }
+      project = project_starting_in("web", windows: windows)
+
+      expect(project.startup_window.shellsplit).to eq(["s:2"])
+      expect(project.tmux_startup_pane_command).to end_with("-t s:2.0")
     end
 
     it "keeps a value that names no configured window" do

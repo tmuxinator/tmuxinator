@@ -1095,13 +1095,16 @@ module Tmuxinator
     end
 
     # The index of the configured window that +value+ names, if tmux would not
-    # find it by that name. Digits are left to tmux, which reads them as an
-    # index first.
+    # find it by that name, or if another window may have the same name: tmux
+    # then finds neither. Digits are left to tmux, which reads them as an index
+    # first.
     def startup_window_index(value)
       names = configured_window_names.map { |other| tmux_reading(other) }
       name = tmux_reading(value)
       name = tmux_reading(shell_word(value)) unless names.include?(name)
-      return unless name.match?(MISREAD_WINDOW_NAME)
+      return if name.match?(/\A\d*\z/)
+      return unless append? || names.count(name) > 1 ||
+                    name.match?(MISREAD_WINDOW_NAME)
 
       position = names.index(name)
       base_index + position if position
