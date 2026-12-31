@@ -2688,8 +2688,9 @@ describe Tmuxinator::Cli do
     end
 
     it "names skipped files when stopping without confirmation" do
+      file = File.join(@config_dir, "running.yml")
       expect(Tmuxinator::Config).to receive(:validate).
-        with(name: "running").and_return(project)
+        with(name: "running", listed_file: file).and_return(project)
       allow(project).to receive(:kill).and_return("kill running")
 
       out, err = capture_io { cli.start(%w[stop-all -y]) }

@@ -119,20 +119,21 @@ module Tmuxinator
       # once, for the first file of it in this order. Projects with a tmux
       # server of their own come last.
       def active
-        own_server = on_own_server(Config.config_file_basenames)
+        paths = Config.project_paths
+        own_server = on_own_server(Config.config_file_basenames, paths)
         sessions = Config.active_sessions
         named = Config.configs(
           active: true, stored_names: true, own_server: own_server
         ) - own_server.keys
-        warn_skipped_erb(named)
+        warn_skipped_erb(named, paths)
         pairs = named.map do |config|
-          name = plain_session_name(config)
+          name = plain_session_name(config, paths)
           [config, name || listed_session(config, sessions)]
         end
         unless sessions.empty?
           others = Config.config_file_basenames.uniq - named - own_server.keys
           others.each do |config|
-            session = plain_session_name(config)
+            session = plain_session_name(config, paths)
             pairs << [config, session] if session && sessions.include?(session)
           end
         end
@@ -144,9 +145,11 @@ module Tmuxinator
       # Name the projects with "<%" in their file that are not among +active+.
       # They may be running, but only running the ERB could tell. "default" is
       # the template for new projects.
-      def warn_skipped_erb(active)
+      def warn_skipped_erb(active, paths)
         configs = Config.config_file_basenames.uniq - active - ["default"]
-        configs.select! { |config| config_content(config)&.b&.include?("<%") }
+        configs.select! do |config|
+          config_content(config, paths)&.b&.include?("<%")
+        end
         return if configs.empty?
 
         warn 'Skipped without checking, as their files contain "<%" (ERB): ' \
@@ -158,9 +161,9 @@ module Tmuxinator
       # project's session there, or nil if it is not running. A file with ERB,
       # or with another command than tmux as its "tmux_command", is not run to
       # find out, and counts as one that uses plain "tmux".
-      def on_own_server(configs)
+      def on_own_server(configs, paths = Config.project_paths)
         projects = configs.uniq.to_h do |config|
-          [config, plain_project(config)]
+          [config, plain_project(config, paths)]
         end
         projects.select! { |_, project| project && project.tmux != "tmux" }
         return {} if projects.empty?
@@ -183,7 +186,10 @@ module Tmuxinator
 
       # Returns true if any project was skipped because it could not load.
       def stop_all(configs = active.map(&:first))
-        projects = configs.map { |config| loaded_project(config) }
+        paths = Config.project_paths
+        projects = configs.map do |config|
+          loaded_project(config, paths[config])
+        end
         skipped = projects.any?(&:nil?)
         projects.
           compact.
@@ -194,8 +200,8 @@ module Tmuxinator
 
       private
 
-      def loaded_project(config)
-        Config.validate(name: config)
+      def loaded_project(config, file)
+        Config.validate(name: config, listed_file: file)
       rescue StandardError => e
         warn "Skipping #{config}: #{e.message}"
       end
@@ -234,8 +240,8 @@ module Tmuxinator
       # alone. A file with ERB is not rendered here, as that would run its
       # code; a project whose name differs from its file name and that uses
       # ERB is left to `tmuxinator stop <project>`.
-      def plain_session_name(config)
-        yaml = plain_yaml(config)
+      def plain_session_name(config, paths)
+        yaml = plain_yaml(config, paths)
         return unless yaml
 
         name = yaml["project_name"] || yaml["name"]
@@ -250,8 +256,8 @@ module Tmuxinator
 
       # A project whose tmux can be asked for its sessions, or nil if finding
       # out would run its ERB or another command than tmux
-      def plain_project(config)
-        yaml = plain_yaml(config)
+      def plain_project(config, paths)
+        yaml = plain_yaml(config, paths)
         return unless yaml
 
         project = new(yaml)
@@ -261,16 +267,16 @@ module Tmuxinator
       end
 
       # The text of a project file, or nil if it cannot be read
-      def config_content(config)
-        path = Config.project(config)
+      def config_content(config, paths)
+        path = paths.fetch(config) { Config.project(config) }
         File.read(path) if path && File.file?(path)
       rescue StandardError
         nil
       end
 
       # The YAML map in a project file without ERB, if there is one
-      def plain_yaml(config)
-        content = config_content(config)
+      def plain_yaml(config, paths)
+        content = config_content(config, paths)
         return if !content || content.include?("<%")
 
         yaml = YAML.safe_load(content, aliases: true)
