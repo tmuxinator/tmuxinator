@@ -705,8 +705,10 @@ module Tmuxinator
         return unless File.directory?(directory)
 
         paths = Tmuxinator::Config.project_files(directory)
-        paths.each { |path| FileUtils.rm(path) }
-        paths.each { |path| remove_empty_project_parents(path, directory) }
+        paths.each do |path|
+          FileUtils.rm(path)
+          remove_empty_project_parents(path, directory)
+        end
         remove_empty_config_directory(directory)
       end
 
