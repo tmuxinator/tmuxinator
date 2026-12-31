@@ -74,6 +74,17 @@ ensure
   $stderr = orig_stderr
 end
 
+def mkdir_with_invalid_encoding(prefix, suffix = "")
+  directory = "#{prefix}\xFF#{suffix}".force_encoding(Encoding::UTF_8)
+  Dir.mkdir(directory.b)
+  directory
+rescue Errno::EILSEQ
+  # APFS requires UTF-8 filenames, so give valid bytes the wrong encoding.
+  directory = "#{prefix}é#{suffix}".force_encoding(Encoding::US_ASCII)
+  Dir.mkdir(directory.b)
+  directory
+end
+
 def tmux_config(options = {})
   standard_options = [
     "assume-paste-time 1",
