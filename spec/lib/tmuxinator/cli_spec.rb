@@ -2546,8 +2546,8 @@ describe Tmuxinator::Cli do
         expect(File).to be_symlink("#{@custom}/link")
       end
 
-      it "deletes projects in a path with invalid UTF-8 bytes" do
-        directory = "#{@custom}-\xFF".force_encoding(Encoding::UTF_8)
+      it "deletes projects in a path with invalid encoding" do
+        directory = mkdir_with_invalid_encoding("#{@custom}-")
         File.rename(@custom, directory.b)
         allow(ENV).to receive(:[]).with("TMUXINATOR_CONFIG").
           and_return(directory)
