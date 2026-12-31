@@ -697,6 +697,34 @@ describe Tmuxinator::Config, :in_tmpdir do
     end
   end
 
+  describe "#project_paths" do
+    around do |example|
+      Dir.mktmpdir do |dir|
+        @xdg = "#{dir}/xdg"
+        @home = "#{dir}/home"
+        example.run
+      end
+    end
+
+    it "gives the file that project gives for every listed name" do
+      allow(described_class).to receive_messages(xdg: @xdg, home: @home)
+      FileUtils.mkdir_p(["#{@xdg}/sub", "#{@home}/sub"])
+      FileUtils.touch(["#{@xdg}/api.yaml", "#{@xdg}/api.yml",
+                       "#{@xdg}/sub/web.yml", "#{@home}/web.yml",
+                       "#{@home}/api.yml", "#{@home}/sub/web.yml",
+                       "#{@home}/only.yaml"])
+
+      paths = described_class.project_paths
+
+      expect(paths.keys).
+        to match_array(described_class.config_file_basenames.uniq)
+      paths.each do |name, path|
+        expect(path).to eq(described_class.project(name))
+        expect(path).to eq(described_class.project(name, exact: true))
+      end
+    end
+  end
+
   describe "#project" do
     let(:directory) { described_class.directory }
     let(:default) { described_class::LOCAL_DEFAULTS[0] }

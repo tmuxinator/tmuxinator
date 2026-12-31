@@ -573,7 +573,7 @@ describe Tmuxinator::Project do
             [["current", current.stored_session_name],
              ["web", other.stored_session_name]]
           )
-          allow(Tmuxinator::Config).to receive(:validate) do |name:|
+          allow(Tmuxinator::Config).to receive(:validate) do |name:, **|
             name == "current" ? current : other
           end
           allow(described_class).to receive(:current_session_name).
@@ -622,7 +622,7 @@ describe Tmuxinator::Project do
           named.each do |config, project|
             allow(project).to receive(:kill).and_return("kill #{config}")
           end
-          allow(Tmuxinator::Config).to receive(:validate) do |name:|
+          allow(Tmuxinator::Config).to receive(:validate) do |name:, **|
             named.fetch(name) { raise "should not load #{name}" }
           end
           allow(described_class).to receive_messages(
@@ -723,7 +723,7 @@ describe Tmuxinator::Project do
             current = project_named("side")
             other = project_named("side")
             other.yaml["socket_name"] = "side"
-            allow(Tmuxinator::Config).to receive(:validate) do |name:|
+            allow(Tmuxinator::Config).to receive(:validate) do |name:, **|
               name == "current" ? current : other
             end
             allow(described_class).to receive(:current_session_name).
@@ -748,7 +748,7 @@ describe Tmuxinator::Project do
             current.yaml["socket_name"] = "side"
             other = project_named("web")
             other.yaml["socket_path"] = "/tmp/own"
-            allow(Tmuxinator::Config).to receive(:validate) do |name:|
+            allow(Tmuxinator::Config).to receive(:validate) do |name:, **|
               name == "side" ? current : other
             end
             allow(described_class).to receive(:current_session_name).
@@ -842,7 +842,7 @@ describe Tmuxinator::Project do
       it "stops the others and reports a skipped project" do
         web = project_named("web")
         allow(web).to receive(:kill).and_return("kill web")
-        allow(Tmuxinator::Config).to receive(:validate) do |name:|
+        allow(Tmuxinator::Config).to receive(:validate) do |name:, **|
           name == "web" ? web : raise("no windows")
         end
 

@@ -228,6 +228,17 @@ module Tmuxinator
         end.sort
       end
 
+      # The file that Config.project gives for each name in
+      # config_file_basenames, from one look at the folders, so that a caller
+      # with many names does not look through them once for each
+      def project_paths
+        directories.each_with_object({}) do |directory, paths|
+          project_files(directory).each do |path|
+            paths[relative_name(path, directory)] ||= path
+          end
+        end
+      end
+
       # Existent directories which may contain project files
       # Listed in search order
       # Used by `implode` and `list` commands
@@ -275,15 +286,19 @@ module Tmuxinator
         options[:force_attach] ||= false
         options[:force_detach] ||= false
         project_config = options.fetch(:project_config, false)
+        # The file of the name, if the caller has it from project_paths
+        listed_file = options[:listed_file]
         # A name without a project file of its own may be that of the local
         # project, which only reading that file can tell. A word that begins
         # with "-" is an unknown option, never the name of the local project
         ask_local = name && !name.start_with?("-") && !project_config &&
-                    local? && !exist?(name: name)
+                    !listed_file && local? && !exist?(name: name)
         project_file = if valid_project_config?(project_config)
                          project_config
                        elsif ask_local || valid_local_project?(name)
                          local_project
+                       elsif listed_file
+                         listed_file
                        else
                          # There is a name here, so this raises unless it has
                          # a project

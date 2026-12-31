@@ -2689,7 +2689,7 @@ describe Tmuxinator::Cli do
 
     it "names skipped files when stopping without confirmation" do
       expect(Tmuxinator::Config).to receive(:validate).
-        with(name: "running").and_return(project)
+        with(hash_including(name: "running")).and_return(project)
       allow(project).to receive(:kill).and_return("kill running")
 
       out, err = capture_io { cli.start(%w[stop-all -y]) }
