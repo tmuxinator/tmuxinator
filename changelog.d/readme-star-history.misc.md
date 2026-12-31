@@ -1,1 +1,0 @@
-- Add a star history chart from star-history.com to the README

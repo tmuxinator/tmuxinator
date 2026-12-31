@@ -1,1 +1,0 @@
-- Avoid a set-option error when starting wemux projects with a root on tmux 1.8 and later

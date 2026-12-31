@@ -1,3 +1,182 @@
+## 3.6.0
+### Features
+- Set environment variables for an entire tmux session with the `environment`
+  project option ([#781](https://github.com/tmuxinator/tmuxinator/issues/781))
+### Fixes
+- Make `stop-all` and `list --active` look for a project on the tmux server that
+  its `socket_name`, `socket_path` or `tmux_command` leads to, unless the project
+  file uses ERB or its `tmux_command` or `tmux_options` have variables or more
+  than tmux and options for reaching a server. This needs tmux 2.1 or newer
+- Name the project in the missing root error when appending its windows
+  to another session
+- Start and stop projects with a backslash in their name on tmux 3.9, and
+  include them in `list --active` and `stop-all`
+  ([#1167](https://github.com/tmuxinator/tmuxinator/issues/1167))
+- Complete project names containing a colon in Bash 3.2 without duplicating the
+  prefix ([#1076](https://github.com/tmuxinator/tmuxinator/issues/1076))
+- Complete filenames for redirections after `delete`, `rm` and `d` in Bash
+- Complete project names in Bash after `debug` and project command aliases,
+  and restore support for loading Bash completion in Zsh via `bashcompinit`
+- Complete project names containing `=` or `@` in Bash 3.2 without duplicating
+  the prefix ([#1076](https://github.com/tmuxinator/tmuxinator/issues/1076))
+- Complete filenames for redirections after `start`, `s`, `stop`, `st` and
+  `debug` in Bash
+- Fix a crash of `list --active` and `stop-all` in the C locale when older tmux
+  versions list non-ASCII session names
+  ([#1132](https://github.com/tmuxinator/tmuxinator/issues/1132))
+- Fix a crash in the C locale when older tmux versions list non-ASCII session
+  names ([#1129](https://github.com/tmuxinator/tmuxinator/issues/1129))
+- Capture panes and options from the requested session when a window in the
+  current session has the same name
+- Report clear errors naming the project file when it is empty or not a
+  mapping, when `windows` (or `tabs`) is not a list, or when an entry in
+  `windows` (or `tabs`) is not a mapping
+  ([#1074](https://github.com/tmuxinator/tmuxinator/issues/1074))
+- Print fatal errors to standard error so redirecting `tmuxinator debug` does
+  not save an error message as a shell script. tmux `run-shell` bindings need
+  `2>&1` to keep showing these messages.
+- Ask before `new [PROJECT] [SESSION]` overwrites an existing project file, and
+  add `--force` to overwrite it without asking
+  ([#1064](https://github.com/tmuxinator/tmuxinator/issues/1064))
+- Process each project name once when deleting projects, so `delete foo foo` no
+  longer offers a second configuration named `foo`, and continue deleting
+  existing projects if writing a missing-project message to standard error fails
+- Exit with status 1 from `delete` if one of the projects does not exist, and
+  print the message on standard error. The projects that exist are still deleted
+  ([#1171](https://github.com/tmuxinator/tmuxinator/issues/1171))
+- Stop `start` from failing now and then with "server exited unexpectedly" or
+  "lost server" when no tmux server is running. The start script no longer
+  runs `tmux start-server`, and it runs `new-session` once more if that fails
+  ([#1071](https://github.com/tmuxinator/tmuxinator/issues/1071))
+- Show command help with `--help` or `-h` for `stop-all`, `implode`, `doctor`,
+  and `version` without running the command.
+- Ignore an empty or relative `XDG_CONFIG_HOME`, so that `./tmuxinator` in the
+  current folder is not used as the project folder, or deleted by `implode`
+- Make `implode` name the configuration directories and remove only project
+  files, preserving other files and nonempty directories
+- Make `list --active` use the `name:` in a project file, as `stop-all` does
+- Leave other sessions alone when a project name is one that tmux 3.9 reads as
+  target syntax, such as `{exact}x`, and stop projects called `{current}` or
+  `{active}`. A `startup_window` such as `{best}x` or `{current}` selects the
+  window with that name
+  ([#1166](https://github.com/tmuxinator/tmuxinator/issues/1166))
+- Stop `start` (also with `--append`) with a message when the project root does
+  not exist, unless `on_project_start` creates it, instead of running the other
+  hooks and opening the windows in another folder. Projects whose windows all set
+  an absolute `root` still start. `stop` still kills the session, but skips
+  `on_project_stop` and says so. A running session is still attached. If `pre`,
+  `pre_window`, `on_project_first_start` or a window or pane command creates your
+  root, move that to `on_project_start`, which runs on every start and so must be
+  safe to repeat
+- Skip `on_project_restart` with a warning if the project root is still
+  unavailable after `on_project_start`, and allow attaching to the session
+- Fix `-n` or `--name` without a value, as in `stop web -n`, starting or
+  stopping a session called `name`
+  ([#1119](https://github.com/tmuxinator/tmuxinator/issues/1119))
+- With `$TMUXINATOR_CONFIG` set, `new NAME` and `copy PROJECT NAME` write to that
+  folder and leave project files in other folders alone
+- Skip the confirmation prompt when there are no active projects to stop,
+  and silence missing-server messages in `stop-all` and `list --active`
+- Send pane and window commands such as `true` and `7` as text and suggest
+  quoting commands that YAML reads as mappings in a command list
+- Warn when a project's tmux server is too old for the client and continue
+  checking other servers in `list --active`, `list --no-active` and `stop-all`
+- Exit with status 1 when refusing to talk to an older tmux server with
+  standard error closed ([#1157](https://github.com/tmuxinator/tmuxinator/issues/1157))
+- Say that the tmux server needs a restart whichever version the client is, when
+  the server is too old for it to read. With a client older than 3.2 or newer
+  than 3.5a, `new PROJECT SESSION` wrote a project without windows, `stop` and
+  `list --active` found no session, and `start` ran `on_project_first_start`
+  again
+- Print the pane title warnings without color when `NO_COLOR` is not empty, with
+  `TERM=dumb` or when the output is not a terminal
+- Report plain errors when creating a project from a missing session or an
+  unsupported tmux version, or when a project file cannot be written
+  ([#1074](https://github.com/tmuxinator/tmuxinator/issues/1074))
+- Send scalar `pre_window` and `pre_tab` commands such as `true` and `7` as
+  text, and say to quote a command there that YAML reads as a mapping
+  ([#1074](https://github.com/tmuxinator/tmuxinator/issues/1074))
+- Ask yes/no questions once, before the answer is read and without cursor
+  control codes, also with `TERM=dumb` or into a pipe
+- Report clear errors for ERB syntax errors in new-project templates, failures
+  to create the configured project directory, and YAML mappings in
+  `pre_window` and `pre_tab` command lists
+  ([#1074](https://github.com/tmuxinator/tmuxinator/issues/1074))
+- Prefer the project name shown by `list` over a matching file name in a
+  sub-folder. Keep `new` and `copy` from targeting a nested file unless its
+  name includes the sub-folder.
+- Make `edit`, `open` and `new` use the project file that `start` would run, and
+  list projects in `.yaml` files
+- Let `stop-all -y` stop projects on their own servers, and `list --active`
+  show them, when the default tmux server is missing and standard error is
+  closed ([#1160](https://github.com/tmuxinator/tmuxinator/issues/1160))
+- Make `stop-all` faster with many projects, by reading the project folders once
+  instead of once for each project
+- Make `stop-all` compare the tmux server too, if it can, when it puts the
+  session you are in last, and name the projects that `stop-all` and
+  `list --active` skip because their file contains `<%`
+  ([#1120](https://github.com/tmuxinator/tmuxinator/issues/1120))
+- Exit with status 1 when `stop-all` skips an active project whose file cannot
+  be loaded ([#1074](https://github.com/tmuxinator/tmuxinator/issues/1074))
+- Stop tmuxinator from hanging, for example in `start`, `stop` and
+  `list --active`, when the running tmux server is older than 3.2 and the
+  client is 3.2 to 3.5a. With a server of 3.0a or older, which such a client
+  cannot read from, say that the server needs a restart
+- Fix `stop` and `st` to pass positional arguments and settings to the project
+  and honor custom session names given with `-n` or `--name`
+- Stop waiting for Enter on unrecognized tmux versions and accept new
+  releases without updating a list of supported versions
+- Type a window or pane command, `pre_window` or the `pre` of a window with panes
+  that is the name of an arrow, function or editing key, such as `up`, `F2`,
+  `Enter`, `Escape` or `Space`, instead of pressing that key, and type one that
+  begins with `-`. Keys such as `C-c`, `M-x` and `^L` are still pressed. To press
+  Enter, use `C-m`; for Escape, use `C-[`; for Tab, `C-i`; and for Space, a quoted
+  `" "`. For the names of the arrow and function keys, there is no known spelling
+  that tmux still reads as the plain key
+  ([#1069](https://github.com/tmuxinator/tmuxinator/issues/1069))
+- Ask a project's `tmux_command`, not the `tmux` on PATH, for the tmux version
+  that the project's script is written for, and ask the running tmux server how
+  it reads and stores names
+- Print the version for `tmuxinator --version`, and do not read a local
+  `.tmuxinator.yml` for an option that tmuxinator does not know
+- Avoid a set-option error when starting wemux projects with a root on tmux 1.8 and later
+- Complete file paths in Zsh for the `-p` and `--project-config` options
+  ([#1076](https://github.com/tmuxinator/tmuxinator/issues/1076))
+- Complete multiple project names for `delete`, `rm` and `d` in Bash and Zsh
+  ([#1076](https://github.com/tmuxinator/tmuxinator/issues/1076))
+- Complete project names that contain `:` or `\` directly after `tmuxinator` in
+  Zsh, and complete project names after the aliases `st` and `d`
+### Misc
+- Add `ACCESSIBILITY.md`, which says what helps, what the known limits are and
+  how to report an accessibility problem
+- Test the lines that the specs did not run, and remove unused code from the
+  specs
+- Say more in the gem's description than in its summary, which `gem build` warned
+  about ([#1092](https://github.com/tmuxinator/tmuxinator/issues/1092))
+- Say in the README that project hooks are run by `/bin/sh`, not by your shell
+  ([#839](https://github.com/tmuxinator/tmuxinator/issues/839))
+- Keep the specs from overwriting `test.yml` or deleting a local
+  `.tmuxinator.yml` ([#1099](https://github.com/tmuxinator/tmuxinator/issues/1099))
+- Test project names containing U+FFFE without creating a file name that
+  macOS rejects
+- Fix the README badges: take the gem version from Shields instead of
+  badge.fury.io, which lagged behind a release, and remove the Code Climate and
+  Gemnasium badges, which no longer load
+- Say in the README that closing the terminal in which `tmuxinator start`
+  attached can skip `on_project_exit`
+  ([#1118](https://github.com/tmuxinator/tmuxinator/issues/1118))
+- Document in the README how to stop a local project started with arguments,
+  and that an empty `environment` value sets an empty string
+- Add a star history chart from star-history.com to the README
+- Exercise generated scripts against a private tmux server in CI
+  ([#1077](https://github.com/tmuxinator/tmuxinator/issues/1077))
+- Remove unreachable code, duplicate definitions and unused configuration,
+  with no change in behavior
+- Run the specs with spaces in the temporary directory path and gems installed
+  under the user’s home directory
+- Run Zsh completion specs in CI and reap the interactive shells used by the
+  Bash and Zsh completion specs.
+
 ## 3.5.0
 ### Security
 - Pass project and window roots to tmux 1.9 and later as plain paths. tmux read
