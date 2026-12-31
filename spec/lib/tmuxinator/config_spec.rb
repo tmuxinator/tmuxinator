@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require "spec_helper"
+require "open3"
+require "rbconfig"
 require "tmpdir"
 
 describe Tmuxinator::Config, :in_tmpdir do
@@ -415,6 +417,30 @@ describe Tmuxinator::Config, :in_tmpdir do
       allow(ENV).to receive(:[]).with("TMUXINATOR_CONFIG").
         and_return "#{fixtures_dir}/TMUXINATOR_CONFIG"
       expect(described_class.configs).to eq ["TMUXINATOR_CONFIG"]
+    end
+  end
+
+  describe "#project_files" do
+    it "finds non-ASCII projects under a literal path in the C locale" do
+      Dir.mktmpdir do |dir|
+        directory = "#{dir}/конфиг[1]"
+        name = "проект"
+        path = "#{directory}/#{name}.yml"
+        FileUtils.mkdir_p(directory)
+        File.write(path, "name: project")
+        lib = File.expand_path("../../../lib", __dir__)
+        script = <<~RUBY
+          puts Tmuxinator::Config.config_file_basenames
+          puts Tmuxinator::Config.global_project(ARGV.fetch(0))
+        RUBY
+        output, errors, status = Open3.capture3(
+          { "LC_ALL" => "C", "TMUXINATOR_CONFIG" => directory },
+          RbConfig.ruby, "-I", lib, "-rtmuxinator", "-e", script, name
+        )
+
+        expect(status.success?).to be(true), errors
+        expect(output.b).to eq("#{name}\n#{path}\n".b)
+      end
     end
   end
 

@@ -2364,6 +2364,56 @@ describe Tmuxinator::Cli do
       expect(File).not_to exist(@home)
     end
 
+    it "unlinks a symlinked configuration root without touching its target" do
+      target = "#{@home}-target"
+      File.rename(@home, target)
+      File.symlink(target, @home)
+      File.write("#{target}/notes.txt", "keep me")
+
+      capture_io { cli.start }
+
+      expect(File).not_to be_symlink(@home)
+      expect(File).not_to exist(@home)
+      expect(File.read("#{target}/old.yaml")).to eq("name: old")
+      expect(File.read("#{target}/notes.txt")).to eq("keep me")
+    end
+
+    it "does not follow symlinked subdirectories" do
+      target = "#{@home}-target"
+      FileUtils.mkdir_p(target)
+      File.write("#{target}/outside.yml", "name: outside")
+      link = "#{@xdg}/linked"
+      File.symlink(target, link)
+
+      capture_io { cli.start }
+
+      expect(File).to be_symlink(link)
+      expect(File.read("#{target}/outside.yml")).to eq("name: outside")
+    end
+
+    it "removes empty subdirectories and their empty configuration root" do
+      FileUtils.mkdir_p("#{@home}/a/b")
+      File.write("#{@home}/a/b/web.yml", "name: web")
+      FileUtils.mkdir_p("#{@xdg}/emptying")
+      File.write("#{@xdg}/emptying/project.yml", "name: another")
+
+      capture_io { cli.start }
+
+      expect(File).not_to exist(@home)
+      expect(File).not_to exist("#{@xdg}/emptying")
+      expect(File.read("#{@xdg}/nested/notes.txt")).to eq("keep me")
+    end
+
+    it "deletes hidden project files but preserves unrelated hidden files" do
+      File.write("#{@xdg}/.foo.yml", "name: foo")
+      File.write("#{@xdg}/.notes", "keep me")
+
+      capture_io { cli.start }
+
+      expect(File).not_to exist("#{@xdg}/.foo.yml")
+      expect(File.read("#{@xdg}/.notes")).to eq("keep me")
+    end
+
     it "keeps projects when confirmation is declined" do
       allow($stdin).to receive(:gets).and_return("n")
       capture_io { cli.start }
@@ -2378,6 +2428,19 @@ describe Tmuxinator::Cli do
         allow(ENV).to receive(:[]).with("TMUXINATOR_CONFIG").and_return(@custom)
         allow(Tmuxinator::Config).to receive(:environment?).and_call_original
         allow(Tmuxinator::Config).to receive(:environment).and_call_original
+      end
+
+      it "unlinks a configured symlink with a trailing slash" do
+        FileUtils.rm("#{@custom}/custom.yml")
+        FileUtils.rmdir(@custom)
+        File.symlink(@home, @custom)
+        allow(ENV).to receive(:[]).with("TMUXINATOR_CONFIG").
+          and_return("#{@custom}/")
+
+        capture_io { cli.start }
+
+        expect(File).not_to be_symlink(@custom)
+        expect(File.read("#{@home}/old.yaml")).to eq("name: old")
       end
 
       it "only deletes projects in that directory" do

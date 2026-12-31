@@ -240,9 +240,9 @@ module Tmuxinator
       end
 
       # Sorted pathnames of all project files in 'directory' and its sub-folders
-      def project_files(directory)
-        Dir.glob("**/*.{yml,yaml}", base: directory).sort.
-          map { |path| "#{directory}/#{path}" }.
+      def project_files(directory, flags: 0)
+        escaped = directory.gsub(/[\\*?\[\]{}]/) { |char| "\\#{char}" }
+        Dir.glob("#{escaped}/**/*.{yml,yaml}", flags).sort.
           reject { |path| File.directory?(path) }
       end
 

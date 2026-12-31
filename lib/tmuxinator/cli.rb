@@ -692,18 +692,32 @@ module Tmuxinator
       question = "Delete all tmuxinator project files in #{locations}?"
       return unless yes?(question, :red)
 
-      directories.each do |directory|
-        Tmuxinator::Config.project_files(directory).each do |path|
-          FileUtils.rm(path)
-        end
-        remove_empty_config_directory(directory)
-      end
+      directories.each { |directory| implode_directory(directory) }
       say "Deleted all tmuxinator projects."
     end
 
     no_commands do
+      def implode_directory(directory)
+        # A trailing slash would cause the symlink check to follow the link.
+        directory = directory.sub(%r{(?<=.)/+\z}, "")
+        return FileUtils.rm(directory) if File.symlink?(directory)
+        return unless File.directory?(directory)
+
+        paths = Tmuxinator::Config.project_files(directory,
+                                                 flags: File::FNM_DOTMATCH)
+        paths.each do |path|
+          FileUtils.rm(path)
+        end
+        remove_empty_config_directory(directory)
+      end
+
       def remove_empty_config_directory(directory)
-        return if File.symlink?(directory) || File.identical?(directory, ".")
+        return if File.symlink?(directory) || !File.directory?(directory)
+
+        Dir.children(directory).each do |child|
+          remove_empty_config_directory(File.join(directory, child))
+        end
+        return if File.identical?(directory, ".")
 
         Dir.rmdir(directory) if Dir.empty?(directory)
       end
