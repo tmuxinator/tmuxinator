@@ -704,6 +704,9 @@ module Tmuxinator
         return FileUtils.rm(directory) if File.symlink?(directory)
         return unless File.directory?(directory)
 
+        # Resolve .. before cleanup so removing a parent cannot invalidate
+        # the remaining project paths. Check the symlink itself first.
+        directory = File.realpath(directory)
         paths = Tmuxinator::Config.project_files(directory)
         paths.each do |path|
           FileUtils.rm(path)
@@ -728,6 +731,9 @@ module Tmuxinator
 
         Dir.rmdir(directory)
         true
+      rescue SystemCallError
+        # Cleanup is optional; continue with the remaining project directories.
+        false
       end
     end
 

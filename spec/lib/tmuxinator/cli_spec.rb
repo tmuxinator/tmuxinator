@@ -2364,6 +2364,23 @@ describe Tmuxinator::Cli do
       expect(File).not_to exist(@home)
     end
 
+    it "continues when an empty configuration directory cannot be read" do
+      FileUtils.rm(["#{@xdg}/project.yml", "#{@xdg}/nested/other.yaml",
+                    "#{@xdg}/nested/notes.txt"])
+      Dir.rmdir("#{@xdg}/nested")
+      allow(Dir).to receive(:empty?).and_wrap_original do |original, directory|
+        raise Errno::EACCES if File.identical?(directory, @xdg)
+
+        original.call(directory)
+      end
+
+      capture_io { cli.start }
+
+      expect(File).to be_directory(@xdg)
+      expect(File).not_to exist("#{@home}/old.yaml")
+      expect(File).not_to exist(@home)
+    end
+
     it "unlinks a symlinked configuration root without touching its target" do
       target = "#{@home}-target"
       File.rename(@home, target)
@@ -2483,6 +2500,34 @@ describe Tmuxinator::Cli do
         expect(File).not_to be_symlink(@custom)
         expect(File).not_to exist(@custom)
         expect(File.read("#{@home}/old.yaml")).to eq("name: old")
+      end
+
+      it "deletes all projects when a configured path ends in /.." do
+        FileUtils.mkdir_p("#{@custom}/x")
+        File.write("#{@custom}/x/nested.yml", "name: nested")
+        File.write("#{@custom}/z.yml", "name: last")
+        allow(ENV).to receive(:[]).with("TMUXINATOR_CONFIG").
+          and_return("#{@custom}/x/..")
+
+        capture_io { cli.start }
+
+        expect(File).not_to exist(@custom)
+        expect(File).to exist("#{@home}/old.yaml")
+      end
+
+      it "resolves .. according to the actual symlink target" do
+        target = "#{@home}/nested"
+        FileUtils.mkdir_p(target)
+        File.symlink(target, "#{@custom}/link")
+        allow(ENV).to receive(:[]).with("TMUXINATOR_CONFIG").
+          and_return("#{@custom}/link/..")
+
+        capture_io { cli.start }
+
+        expect(File).not_to exist("#{@home}/old.yaml")
+        expect(File).to be_directory(target)
+        expect(File.read("#{@custom}/custom.yml")).to eq("name: custom")
+        expect(File).to be_symlink("#{@custom}/link")
       end
 
       it "deletes projects in a path with invalid UTF-8 bytes" do
