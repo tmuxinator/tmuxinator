@@ -689,37 +689,43 @@ module Tmuxinator
       end
 
       locations = directories.map(&:inspect).join(", ")
-      question = "Delete all tmuxinator project files in #{locations}?"
+      question = "Delete all listed tmuxinator project files in #{locations}?"
       return unless yes?(question, :red)
 
       directories.each { |directory| implode_directory(directory) }
-      say "Deleted all tmuxinator projects."
+      say "Deleted all listed tmuxinator projects."
     end
 
     no_commands do
       def implode_directory(directory)
-        # A trailing slash would cause the symlink check to follow the link.
-        directory = directory.sub(%r{(?<=.)/+\z}, "")
+        # A trailing slash or /. would cause the symlink check to follow it.
+        normalized = directory.b.sub(%r{(?<=.)(?:/+\.)*/*\z}, "")
+        directory = normalized.force_encoding(directory.encoding)
         return FileUtils.rm(directory) if File.symlink?(directory)
         return unless File.directory?(directory)
 
-        paths = Tmuxinator::Config.project_files(directory,
-                                                 flags: File::FNM_DOTMATCH)
-        paths.each do |path|
-          FileUtils.rm(path)
-        end
+        paths = Tmuxinator::Config.project_files(directory)
+        paths.each { |path| FileUtils.rm(path) }
+        paths.each { |path| remove_empty_project_parents(path, directory) }
         remove_empty_config_directory(directory)
       end
 
-      def remove_empty_config_directory(directory)
-        return if File.symlink?(directory) || !File.directory?(directory)
+      def remove_empty_project_parents(path, root)
+        parent = File.dirname(path)
+        until File.identical?(parent, root)
+          break unless remove_empty_config_directory(parent)
 
-        Dir.children(directory).each do |child|
-          remove_empty_config_directory(File.join(directory, child))
+          parent = File.dirname(parent)
         end
-        return if File.identical?(directory, ".")
+      end
 
-        Dir.rmdir(directory) if Dir.empty?(directory)
+      def remove_empty_config_directory(directory)
+        return false if File.symlink?(directory) || !File.directory?(directory)
+        return false if File.identical?(directory, ".")
+        return false unless Dir.empty?(directory)
+
+        Dir.rmdir(directory)
+        true
       end
     end
 

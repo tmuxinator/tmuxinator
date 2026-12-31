@@ -2404,14 +2404,42 @@ describe Tmuxinator::Cli do
       expect(File.read("#{@xdg}/nested/notes.txt")).to eq("keep me")
     end
 
-    it "deletes hidden project files but preserves unrelated hidden files" do
+    it "preserves hidden YAML and other hidden files not listed as projects" do
       File.write("#{@xdg}/.foo.yml", "name: foo")
       File.write("#{@xdg}/.notes", "keep me")
+      FileUtils.mkdir_p("#{@xdg}/.github/workflows")
+      File.write("#{@xdg}/.github/workflows/ci.yml", "name: CI")
+      File.write("#{@xdg}/.pre-commit-config.yaml", "repos: []")
 
       capture_io { cli.start }
 
-      expect(File).not_to exist("#{@xdg}/.foo.yml")
+      expect(File).not_to exist("#{@xdg}/project.yml")
+      expect(File.read("#{@xdg}/.foo.yml")).to eq("name: foo")
       expect(File.read("#{@xdg}/.notes")).to eq("keep me")
+      expect(File.read("#{@xdg}/.github/workflows/ci.yml")).to eq("name: CI")
+      expect(File.read("#{@xdg}/.pre-commit-config.yaml")).to eq("repos: []")
+    end
+
+    it "preserves unrelated empty directories, including git refs" do
+      FileUtils.mkdir_p("#{@xdg}/.git/refs/heads")
+      FileUtils.mkdir_p("#{@xdg}/.git/refs/tags")
+      FileUtils.mkdir_p("#{@xdg}/unrelated/empty")
+      FileUtils.mkdir_p("#{@home}/unrelated")
+      FileUtils.mkdir_p("#{@xdg}/parent/empty")
+      File.write("#{@xdg}/parent/project.yml", "name: project")
+      FileUtils.mkdir_p("#{@xdg}/parents/child/grandchild")
+      File.write("#{@xdg}/parents/child/grandchild/web.yml", "name: web")
+
+      capture_io { cli.start }
+
+      expect(File).not_to exist("#{@xdg}/parent/project.yml")
+      expect(File).not_to exist("#{@xdg}/parents")
+      expect(File).to be_directory("#{@xdg}/.git/refs/heads")
+      expect(File).to be_directory("#{@xdg}/.git/refs/tags")
+      expect(File).to be_directory("#{@xdg}/unrelated/empty")
+      expect(File).to be_directory("#{@xdg}/parent/empty")
+      expect(File).not_to exist("#{@home}/old.yaml")
+      expect(File).to be_directory("#{@home}/unrelated")
     end
 
     it "keeps projects when confirmation is declined" do
@@ -2441,6 +2469,33 @@ describe Tmuxinator::Cli do
 
         expect(File).not_to be_symlink(@custom)
         expect(File.read("#{@home}/old.yaml")).to eq("name: old")
+      end
+
+      it "unlinks a configured symlink ending in /." do
+        FileUtils.rm("#{@custom}/custom.yml")
+        FileUtils.rmdir(@custom)
+        File.symlink(@home, @custom)
+        allow(ENV).to receive(:[]).with("TMUXINATOR_CONFIG").
+          and_return("#{@custom}/.")
+
+        capture_io { cli.start }
+
+        expect(File).not_to be_symlink(@custom)
+        expect(File).not_to exist(@custom)
+        expect(File.read("#{@home}/old.yaml")).to eq("name: old")
+      end
+
+      it "deletes projects in a path with invalid UTF-8 bytes" do
+        directory = "#{@custom}-\xFF".force_encoding(Encoding::UTF_8)
+        File.rename(@custom, directory.b)
+        allow(ENV).to receive(:[]).with("TMUXINATOR_CONFIG").
+          and_return(directory)
+
+        capture_io { cli.start }
+
+        expect(directory.valid_encoding?).to be(false)
+        expect(File).not_to exist(directory.b)
+        expect(File).to exist("#{@home}/old.yaml")
       end
 
       it "only deletes projects in that directory" do

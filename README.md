@@ -587,10 +587,11 @@ Remove a project. Aliased to `rm`
 tmuxinator delete [project]
 ```
 
-Remove all tmuxinator project files (`.yml` and `.yaml`) from the listed
-configuration directories, leaving other files alone and removing empty
-subdirectories. If a configuration directory is a symlink, remove only the
-link, not its target. Aliased to `i`
+Remove the project files (`.yml` and `.yaml`) shown by `list` from the
+configuration directories, leaving other files and unrelated directories
+alone. Remove subdirectories emptied by deleting projects, and remove the
+configuration directory if empty. If a configuration directory is a symlink,
+remove only the link, not its target. Aliased to `i`
 ```
 tmuxinator implode
 ```

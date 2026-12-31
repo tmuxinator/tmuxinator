@@ -421,6 +421,22 @@ describe Tmuxinator::Config, :in_tmpdir do
   end
 
   describe "#project_files" do
+    it "finds projects in a path with invalid UTF-8 bytes" do
+      Dir.mktmpdir do |dir|
+        directory = "#{dir}/config-\xFF[1]".force_encoding(Encoding::UTF_8)
+        path = "#{directory}/project.yml"
+        FileUtils.mkdir_p(directory.b)
+        File.write(path.b, "name: project")
+        allow(described_class).to receive_messages(
+          environment?: true, environment: directory
+        )
+
+        expect(directory.valid_encoding?).to be(false)
+        expect(described_class.config_file_basenames).to eq(["project"])
+        expect(described_class.global_project("project").b).to eq(path.b)
+      end
+    end
+
     it "finds non-ASCII projects under a literal path in the C locale" do
       Dir.mktmpdir do |dir|
         directory = "#{dir}/конфиг[1]"
