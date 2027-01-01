@@ -130,6 +130,17 @@ describe "Bash completion" do
       expect(complete("web:", readline_word: "")).to eq(["prod"])
     end
 
+    it "offers the suffix when Bash splits a name without start" do
+      expect(complete_split("tmuxinator web:p", "web", ":", "p",
+                            readline_word: "p")).
+        to eq(["prod"])
+      expect(complete_split("tmuxinator web:", "web", ":", readline_word: "")).
+        to eq(["prod"])
+      expect(complete_split("tmuxinator web: p", "web", ":", "p",
+                            readline_word: "p")).
+        to eq([])
+    end
+
     it "offers the part after a colon in a name with a space" do
       expect(complete("start", 'my\ app:p', readline_word: "p")).to eq(["prod"])
     end
