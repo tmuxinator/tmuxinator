@@ -39,7 +39,7 @@ _tmuxinator() {
     esac
 
     if [[ ${COMP_LINE+x} ]] && _tmuxinator_before_cursor; then
-        while [ "$start" -gt 2 ]; do
+        while [ "$start" -gt 1 ]; do
             piece=${COMP_WORDS[start-1]-}
             if [[ -z $piece || $before != *"$piece$word" ]]; then
                 break
@@ -49,7 +49,7 @@ _tmuxinator() {
         done
     fi
 
-    if [ "$COMP_CWORD" -eq 1 ]; then
+    if [ "$start" -eq 1 ]; then
         local commands="$(tmuxinator commands)"
         local projects="$(tmuxinator completions start)"
 
