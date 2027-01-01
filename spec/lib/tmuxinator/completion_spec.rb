@@ -625,6 +625,25 @@ describe "Fish completion" do
     expect(complete("copy alpha web")).not_to include("web:prod")
   end
 
+  it "offers projects after options and their values" do
+    [
+      "start -a", "s --no-attach", "start -n work", "stop --name work",
+      "debug --append", "start -p ./prod.yml", "st --project-config=file",
+      "start -a --name=work --no-pre-window"
+    ].each do |prefix|
+      expect(complete("#{prefix} al")).to eq(["alpha"])
+    end
+  end
+
+  it "offers neither projects nor files after a single project" do
+    Dir.mktmpdir do |dir|
+      FileUtils.touch(File.join(dir, "web.yml"))
+      ["edit alpha", "start -n work alpha"].each do |prefix|
+        expect(complete("#{prefix} web", dir: dir)).to be_empty
+      end
+    end
+  end
+
   it "completes files instead of projects for the config path" do
     Dir.mktmpdir do |dir|
       FileUtils.touch(File.join(dir, "prod.yml"))
