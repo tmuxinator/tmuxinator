@@ -1,0 +1,1 @@
+- Stop Fish from suggesting `-ap` for `tmuxinator stop` and `st`, and restore project completion after `--attach=false` and `--attach=true`.
