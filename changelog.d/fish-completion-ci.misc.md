@@ -1,0 +1,1 @@
+- Run the Fish completion tests in CI
