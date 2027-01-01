@@ -42,6 +42,7 @@ describe Tmuxinator::Cli do
   before do
     ARGV.clear
     allow(Kernel).to receive(:system)
+    allow(Tmuxinator::Doctor).to receive(:installed?).and_return(true)
     allow(FileUtils).to receive(:copy_file)
     allow(FileUtils).to receive(:rm)
     allow(FileUtils).to receive(:remove_dir)
