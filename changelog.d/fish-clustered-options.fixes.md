@@ -1,0 +1,1 @@
+- Complete project names after `-an NAME` and configuration paths after `-ap` in Fish.
