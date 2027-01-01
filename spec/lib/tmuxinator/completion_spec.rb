@@ -629,7 +629,8 @@ describe "Fish completion" do
     [
       "start -a", "s --no-attach", "start -n work", "stop --name work",
       "debug --append", "start -p ./prod.yml", "st --project-config=file",
-      "start -a --name=work --no-pre-window"
+      "start -a --name=work --no-pre-window", "start -an work",
+      "debug -ap ./prod.yml"
     ].each do |prefix|
       expect(complete("#{prefix} al")).to eq(["alpha"])
     end
@@ -638,7 +639,9 @@ describe "Fish completion" do
   it "offers neither projects nor files after a single project" do
     Dir.mktmpdir do |dir|
       FileUtils.touch(File.join(dir, "web.yml"))
-      ["edit alpha", "start -n work alpha"].each do |prefix|
+      [
+        "edit alpha", "start -n work alpha", "start -an work alpha"
+      ].each do |prefix|
         expect(complete("#{prefix} web", dir: dir)).to be_empty
       end
     end
@@ -647,7 +650,9 @@ describe "Fish completion" do
   it "completes files instead of projects for the config path" do
     Dir.mktmpdir do |dir|
       FileUtils.touch(File.join(dir, "prod.yml"))
-      ["start -p", "st --project-config", "debug -p"].each do |prefix|
+      [
+        "start -p", "st --project-config", "debug -p", "start -ap"
+      ].each do |prefix|
         expect(complete("#{prefix} pro", dir: dir)).to eq(["prod.yml"])
       end
       expect(complete("s --project-config=./pro", dir: dir)).
