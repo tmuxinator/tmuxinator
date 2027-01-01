@@ -1,0 +1,1 @@
+- Run the Fish completion tests in CI, with the runner's Fish 3 and with Fish 4

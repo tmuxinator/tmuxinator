@@ -41,10 +41,10 @@ jobs:
           ruby-version: '4.0'
           bundler-cache: true
 
-      - name: Install zsh
+      - name: Install zsh and fish
         run: |
           sudo apt-get update
-          sudo apt-get install -y zsh
+          sudo apt-get install -y zsh fish
 
       - name: Unit tests
         run: bundle exec rake unit
@@ -53,6 +53,23 @@ jobs:
         uses: coverallsapp/github-action@v2
         with:
           flag-name: unit
+
+      # The runner packages Fish 3, and completion behaves differently on 4.
+      # This runs after Coveralls so it does not replace the coverage report.
+      - name: Fish 4 completion tests
+        env:
+          FISH_SHA256: 94536e26ee0edfc849ca6fa51dd43250365d3f26f17340a1d54af1749c8ffae6
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSLO https://github.com/fish-shell/fish-shell/releases/download/4.10.0/fish-4.10.0-linux-x86_64.tar.xz
+          echo "$FISH_SHA256  fish-4.10.0-linux-x86_64.tar.xz" | sha256sum -c
+          mkdir fish4
+          tar -xJf fish-4.10.0-linux-x86_64.tar.xz -C fish4
+          cd "$GITHUB_WORKSPACE"
+          export PATH="$RUNNER_TEMP/fish4:$PATH"
+          # The specs skip without fish, so check which one they will find.
+          test "$(fish --version)" = "fish, version 4.10.0"
+          bundle exec rspec spec/lib/tmuxinator/completion_spec.rb -e "Fish completion"
 
   interface:
     needs: unit
