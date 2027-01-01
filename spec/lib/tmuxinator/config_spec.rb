@@ -94,6 +94,16 @@ describe Tmuxinator::Config, :in_tmpdir do
         expect(described_class.environment).to eq ""
       end
     end
+
+    context "environment variable $TMUXINATOR_CONFIG starts with ~" do
+      it "expands the ~ instead of using a literal ~ directory" do
+        allow(ENV).to receive(:[]).with("TMUXINATOR_CONFIG").
+          and_return "~/expected"
+        allow(File).to receive(:directory?).and_return true
+        expect(described_class.environment).
+          to eq File.expand_path("~/expected")
+      end
+    end
   end
 
   describe "#directories" do

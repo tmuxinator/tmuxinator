@@ -65,6 +65,20 @@ module Tmuxinator
         environment = ENV["TMUXINATOR_CONFIG"]
         return "" if environment.to_s.empty? # variable is unset (nil) or blank
 
+        # A leading "~" is expanded, as it is for $XDG_CONFIG_HOME: a value
+        # such as "~/tmuxinator" set where no shell expands it (a systemd
+        # unit, a dotenv file) would otherwise create and use a literal
+        # "~" directory under the current one, and the projects in the
+        # real folder would not be found. Other relative values are kept
+        # as they are.
+        if environment.start_with?("~")
+          begin
+            environment = File.expand_path(environment)
+          rescue ArgumentError
+            raise Thor::Error, "Can't expand #{environment}: no such user"
+          end
+        end
+
         FileUtils::mkdir_p(environment) unless File.directory?(environment)
         environment
       rescue SystemCallError => e
