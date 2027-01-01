@@ -158,6 +158,43 @@ describe "a project root that does not exist" do
     end
   end
 
+  describe "on start when the root's parent exists" do
+    let(:root) { File.join(dir, "a", "b") }
+
+    before do
+      Dir.mkdir(File.join(dir, "a"))
+      allow(project).to receive(:tmux_has_session?).and_return(false)
+    end
+
+    context "and on_project_start does not create it" do
+      let(:hooks) do
+        { "on_project_start" => "pwd > #{log.shellescape}.pwd" }
+      end
+
+      it "runs the hook in the nearest existing folder, not the caller's" do
+        _, stderr, status = run(project.render)
+
+        expect(status.exitstatus).to eq 1
+        expect(stderr).to include "cannot enter root"
+        expect(File.read("#{log}.pwd")).to eq "#{File.join(dir, 'a')}\n"
+      end
+    end
+
+    context "and on_project_start creates it with a relative path" do
+      let(:hooks) do
+        { "on_project_start" => "mkdir b", "pre" => "touch ran" }
+      end
+
+      it "runs the rest inside it" do
+        status = run(project.render).last
+
+        expect(status.exitstatus).to eq 0
+        expect(File).to exist(File.join(root, "ran"))
+        expect(tmux_calls).to include "new-session"
+      end
+    end
+  end
+
   describe "on start when the hook creates the root and moves" do
     let(:hooks) do
       {

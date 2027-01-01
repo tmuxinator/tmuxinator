@@ -7,6 +7,17 @@
 
 cd /workspace/pane-titles
 tmuxinator_cd_status=$?
+if [ "$tmuxinator_cd_status" != 0 ]; then
+  # The root is missing: run on_project_start from the nearest existing
+  # folder above it, not from wherever tmuxinator was invoked, so a hook
+  # that creates or clones the root can use a relative path.
+  tmuxinator_cd_ancestor=/workspace/pane-titles
+  while [ ! -d "$tmuxinator_cd_ancestor" ]; do
+    tmuxinator_cd_ancestor=${tmuxinator_cd_ancestor%/*}
+    [ -n "$tmuxinator_cd_ancestor" ] || tmuxinator_cd_ancestor=/
+  done
+  cd "$tmuxinator_cd_ancestor" || true
+fi
 
 # Run on_project_start command.
 tmuxinator_cd_dir=$PWD
