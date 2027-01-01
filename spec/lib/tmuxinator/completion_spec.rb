@@ -581,3 +581,77 @@ describe "Zsh completion" do
     end
   end
 end
+
+describe "Fish completion" do
+  before do
+    skip "fish is not installed" unless system("fish", "-N", "-c", "true")
+  end
+
+  def complete(line, dir: Dir.pwd)
+    script = File.expand_path("../../../completion/tmuxinator.fish", __dir__)
+    code = <<~'FISH'
+      # Do not pick up Fish's own completions for tmuxinator.
+      set fish_complete_path /dev/null
+      complete -e -c tmuxinator
+      function tmuxinator
+        switch "$argv"
+          case commands
+            printf '%s\n' start debug
+          case 'completions start'
+            printf '%s\n' alpha web:prod project
+        end
+      end
+      source $argv[1]
+      complete -C "tmuxinator $argv[2]"
+    FISH
+    output, status = Open3.capture2(
+      "fish", "-N", "-c", code, script, line, chdir: dir
+    )
+    expect(status).to be_success
+    output.lines.map { |s| s.split("\t").first.chomp }
+  end
+
+  it "completes commands and project names without a command" do
+    expect(complete("sta")).to eq(["start"])
+    expect(complete("al")).to eq(["alpha"])
+    expect(complete("web:")).to eq(["web:prod"])
+  end
+
+  it "completes projects after aliases and further names only for delete" do
+    %w[s st c cp e o d rm].each do |command|
+      expect(complete("#{command} al")).to eq(["alpha"])
+    end
+    expect(complete("rm alpha web")).to eq(["web:prod"])
+    expect(complete("copy alpha web")).not_to include("web:prod")
+  end
+
+  it "offers projects after options and their values" do
+    [
+      "start -a", "s --no-attach", "start -n work", "stop --name work",
+      "debug --append", "start -p ./prod.yml", "st --project-config=file",
+      "start -a --name=work --no-pre-window"
+    ].each do |prefix|
+      expect(complete("#{prefix} al")).to eq(["alpha"])
+    end
+  end
+
+  it "offers neither projects nor files after a single project" do
+    Dir.mktmpdir do |dir|
+      FileUtils.touch(File.join(dir, "web.yml"))
+      ["edit alpha", "start -n work alpha"].each do |prefix|
+        expect(complete("#{prefix} web", dir: dir)).to be_empty
+      end
+    end
+  end
+
+  it "completes files instead of projects for the config path" do
+    Dir.mktmpdir do |dir|
+      FileUtils.touch(File.join(dir, "prod.yml"))
+      ["start -p", "st --project-config", "debug -p"].each do |prefix|
+        expect(complete("#{prefix} pro", dir: dir)).to eq(["prod.yml"])
+      end
+      expect(complete("s --project-config=./pro", dir: dir)).
+        to eq(["--project-config=./prod.yml"])
+    end
+  end
+end
