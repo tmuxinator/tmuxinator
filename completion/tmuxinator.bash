@@ -1,6 +1,6 @@
 _tmuxinator() {
     COMPREPLY=()
-    local word previous="" current start piece
+    local word previous="" current start piece before
     word="${COMP_WORDS[COMP_CWORD]}"
     start=$COMP_CWORD
     if [[ $COMP_CWORD -gt 0 ]]; then
