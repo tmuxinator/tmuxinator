@@ -647,11 +647,30 @@ describe "Fish completion" do
     end
   end
 
+  it "offers projects after an explicit value for --attach" do
+    %w[start s debug].each do |command|
+      expect(complete("#{command} --attach=false al")).to eq(["alpha"])
+      expect(complete("#{command} --attach=true al")).to eq(["alpha"])
+    end
+  end
+
+  it "suggests -ap only for commands that support -a" do
+    %w[start s debug].each do |command|
+      expect(complete("#{command} -a")).to include("-ap")
+    end
+
+    %w[stop st].each do |command|
+      expect(complete("#{command} -a")).not_to include("-ap")
+      expect(complete("#{command} -")).to include("-p", "--project-config")
+    end
+  end
+
   it "completes files instead of projects for the config path" do
     Dir.mktmpdir do |dir|
       FileUtils.touch(File.join(dir, "prod.yml"))
       [
-        "start -p", "st --project-config", "debug -p", "start -ap"
+        "start -p", "stop -p", "st -p", "st --project-config", "debug -p",
+        "start -ap"
       ].each do |prefix|
         expect(complete("#{prefix} pro", dir: dir)).to eq(["prod.yml"])
       end
