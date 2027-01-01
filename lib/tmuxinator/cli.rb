@@ -335,7 +335,12 @@ module Tmuxinator
       end
 
       def create_project(project_options = {})
-        Tmuxinator::Config.validate(project_create_options(project_options))
+        project = Tmuxinator::Config.validate(project_create_options(project_options))
+        if project.tmux_command == "tmux" && !Tmuxinator::Doctor.installed?
+          exit! "tmux was not found on PATH. Install tmux or set " \
+                "tmux_command in the project."
+        end
+        project
       rescue StandardError => e
         yield if block_given?
         exit! e.message

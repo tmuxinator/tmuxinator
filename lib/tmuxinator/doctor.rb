@@ -9,7 +9,7 @@ module Tmuxinator
       end
 
       def installed?
-        Kernel.system("type tmux > /dev/null")
+        Kernel.system("type tmux > /dev/null 2>&1")
       end
 
       def shell?

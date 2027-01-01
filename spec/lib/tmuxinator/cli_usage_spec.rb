@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "spec_helper"
+require "open3"
 
 describe Tmuxinator::Cli do
   subject(:cli) { described_class }
@@ -36,6 +37,67 @@ describe Tmuxinator::Cli do
       expect(out).to be_empty
       expect(err).to eq "Project file at ./.tmuxinator.yml doesn't exist.\n"
       expect(File).not_to exist(".tmuxinator.yml")
+    end
+  end
+
+  describe "without tmux on PATH" do
+    let(:entrypoint) { File.expand_path("../../../bin/tmuxinator", __dir__) }
+
+    around do |example|
+      Dir.mktmpdir do |dir|
+        Dir.chdir(dir) { example.run }
+      end
+    end
+
+    before do
+      File.write(".tmuxinator.yml", <<~YAML)
+        name: sample
+        on_project_start: echo start-hook
+        on_project_stop: echo stop-hook
+        windows:
+          - editor: echo hello
+      YAML
+    end
+
+    [
+      %w[start --no-attach],
+      %w[start --no-attach --suppress-tmux-version-warning],
+      %w[local --no-attach],
+      %w[stop],
+      %w[debug],
+    ].each do |args|
+      it "reports the missing executable for #{args.join(' ')}" do
+        out, err, status = Open3.capture3(
+          { "PATH" => Dir.pwd }, RbConfig.ruby, entrypoint, *args
+        )
+
+        expect(out).to be_empty
+        expect(err).to eq("tmux was not found on PATH. Install tmux or set " \
+                          "tmux_command in the project.\n")
+        expect(status.exitstatus).to eq(1)
+      end
+    end
+
+    it "can render a project with a custom tmux command" do
+      File.open(".tmuxinator.yml", "a") do |file|
+        file.puts("tmux_command: command false")
+      end
+      out, err, status = Open3.capture3(
+        { "PATH" => Dir.pwd }, RbConfig.ruby, entrypoint, "debug"
+      )
+
+      expect(err).to be_empty
+      expect(out).to include("command false new-session")
+      expect(status).to be_success
+    end
+
+    it "can list projects" do
+      _out, err, status = Open3.capture3(
+        { "PATH" => Dir.pwd }, RbConfig.ruby, entrypoint, "list"
+      )
+
+      expect(err).to be_empty
+      expect(status).to be_success
     end
   end
 
