@@ -87,6 +87,11 @@ describe "Bash completion" do
     output.force_encoding(Encoding::UTF_8).split("\n")
   end
 
+  def complete_split(line, *words, readline_word: nil)
+    setup = "COMP_LINE=#{line.inspect}; COMP_POINT=${#COMP_LINE}"
+    complete(*words, readline_word: readline_word, setup: setup)
+  end
+
   it "offers nothing when completing the command word itself" do
     expect(complete(setup: "exec 2>&1")).to eq([])
     expect(complete(setup: "set -eu; exec 2>&1")).to eq([])
@@ -128,6 +133,19 @@ describe "Bash completion" do
     it "offers the part after a colon in a name with a space" do
       expect(complete("start", 'my\ app:p', readline_word: "p")).to eq(["prod"])
     end
+
+    it "offers the part after a colon when Bash splits the word" do
+      expect(complete_split("tmuxinator start web:", "start", "web", ":",
+                            readline_word: "")).
+        to eq(["prod"])
+      expect(complete_split("tmuxinator start web:p", "start", "web", ":", "p",
+                            readline_word: "p")).
+        to eq(["prod"])
+      expect(complete_split("tmuxinator delete a=b web:p", "delete",
+                            "a", "=", "b", "web", ":", "p",
+                            readline_word: "p")).
+        to eq(["prod"])
+    end
   end
 
   context "with a redirection after delete" do
@@ -164,6 +182,24 @@ describe "Bash completion" do
 
     it "offers the part starting at an at sign" do
       expect(complete("start", "me@h", readline_word: "@h")).to eq(["@host"])
+    end
+
+    it "offers the suffix when Bash splits the word" do
+      expect(complete_split("tmuxinator start a=b", "start", "a", "=", "b",
+                            readline_word: "b")).
+        to eq(["b:c"])
+      expect(complete_split("tmuxinator start a=", "start", "a", "=",
+                            readline_word: "")).
+        to eq(["b:c"])
+      expect(complete_split("tmuxinator start a=b:", "start", "a", "=", "b",
+                            ":", readline_word: "")).
+        to eq(["c"])
+      expect(complete_split("tmuxinator start me@h", "start", "me", "@", "h",
+                            readline_word: "@h")).
+        to eq(["@host"])
+      expect(complete_split("tmuxinator start me@", "start", "me", "@",
+                            readline_word: "@")).
+        to eq(["@host"])
     end
   end
 

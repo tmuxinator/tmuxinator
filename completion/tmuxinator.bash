@@ -1,7 +1,8 @@
 _tmuxinator() {
     COMPREPLY=()
-    local word previous="" current
+    local word previous="" current start piece before
     word="${COMP_WORDS[COMP_CWORD]}"
+    start=$COMP_CWORD
     if [[ $COMP_CWORD -gt 0 ]]; then
         previous=${COMP_WORDS[COMP_CWORD-1]-}
     fi
@@ -37,14 +38,25 @@ _tmuxinator() {
             ;;
     esac
 
+    if [[ ${COMP_LINE+x} ]] && _tmuxinator_before_cursor; then
+        while [ "$start" -gt 2 ]; do
+            piece=${COMP_WORDS[start-1]-}
+            if [[ -z $piece || $before != *"$piece$word" ]]; then
+                break
+            fi
+            word=$piece$word
+            start=$((start - 1))
+        done
+    fi
+
     if [ "$COMP_CWORD" -eq 1 ]; then
         local commands="$(tmuxinator commands)"
         local projects="$(tmuxinator completions start)"
 
         _tmuxinator_reply "$commands"
         _tmuxinator_reply "$projects"
-    elif [ "$COMP_CWORD" -eq 2 ] ||
-         [[ $COMP_CWORD -gt 2 && ( ${COMP_WORDS[1]-} == delete ||
+    elif [ "$start" -eq 2 ] ||
+         [[ $start -gt 2 && ( ${COMP_WORDS[1]-} == delete ||
             ${COMP_WORDS[1]-} == rm || ${COMP_WORDS[1]-} == d ) ]]; then
         local completions
         completions=$(tmuxinator completions "${COMP_WORDS[1]}")
