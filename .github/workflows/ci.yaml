@@ -68,6 +68,8 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           export PATH="$RUNNER_TEMP/fish4:$PATH"
           # The specs skip without fish, so check which one they will find.
+          command -v fish
+          fish --version
           test "$(fish --version)" = "fish, version 4.10.0"
           bundle exec rspec spec/lib/tmuxinator/completion_spec.rb -e "Fish completion"
 
