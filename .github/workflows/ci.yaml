@@ -58,19 +58,18 @@ jobs:
       # This runs after Coveralls so it does not replace the coverage report.
       - name: Fish 4 completion tests
         env:
-          FISH_SHA256: 94536e26ee0edfc849ca6fa51dd43250365d3f26f17340a1d54af1749c8ffae6
+          FISH_SHA256: 8f643d10ad1abb0ef7072764c01ceb5cf61b2d373fda400cf60f0bad69b7e095
         run: |
           cd "$RUNNER_TEMP"
-          curl -fsSLO https://github.com/fish-shell/fish-shell/releases/download/4.10.0/fish-4.10.0-linux-x86_64.tar.xz
-          echo "$FISH_SHA256  fish-4.10.0-linux-x86_64.tar.xz" | sha256sum -c
+          curl -fsSLO https://github.com/fish-shell/fish-shell/releases/download/4.9.3/fish-4.9.3-linux-x86_64.tar.xz
+          echo "$FISH_SHA256  fish-4.9.3-linux-x86_64.tar.xz" | sha256sum -c
           mkdir fish4
-          tar -xJf fish-4.10.0-linux-x86_64.tar.xz -C fish4
+          tar -xJf fish-4.9.3-linux-x86_64.tar.xz -C fish4
           cd "$GITHUB_WORKSPACE"
           export PATH="$RUNNER_TEMP/fish4:$PATH"
           # The specs skip without fish, so check which one they will find.
-          command -v fish
           fish --version
-          test "$(fish --version)" = "fish, version 4.10.0"
+          test "$(fish --version)" = "fish, version 4.9.3"
           bundle exec rspec spec/lib/tmuxinator/completion_spec.rb -e "Fish completion"
 
   interface:
