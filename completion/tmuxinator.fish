@@ -1,18 +1,17 @@
-function __fish_tmuxinator_using_command
-    set cmd (commandline -opc)
-    if [ (count $cmd) -gt 1 ]
-        if [ $argv[1] = $cmd[2] ]
+function __fish_tmuxinator_needs_project
+    set -l cmd (commandline -opc)
+    # A project name on its own is shorthand for start.
+    test (count $cmd) -eq 1; and return 0
+    switch "$cmd[2]"
+        case delete d rm
             return 0
-        end
+        case start s stop st debug copy c cp open o edit e
+            test (count $cmd) -eq 2
+        case '*'
+            return 1
     end
-    return 1
 end
 
-complete --no-files --command tmuxinator --condition __fish_use_subcommand --exclusive --argument "(tmuxinator commands)"
-complete --no-files --command tmuxinator --condition '__fish_tmuxinator_using_command start' --argument "(tmuxinator completions start)"
-complete --no-files --command tmuxinator --condition '__fish_tmuxinator_using_command open' --argument "(tmuxinator completions open)"
-complete --no-files --command tmuxinator --condition '__fish_tmuxinator_using_command stop' --argument "(tmuxinator completions stop)"
-complete --no-files --command tmuxinator --condition '__fish_tmuxinator_using_command edit' --argument "(tmuxinator completions open)"
-complete --no-files --command tmuxinator --condition '__fish_tmuxinator_using_command copy' --argument "(tmuxinator completions copy)"
-complete --no-files --command tmuxinator --condition '__fish_tmuxinator_using_command delete' --argument "(tmuxinator completions delete)"
-complete --no-files --command tmuxinator --condition '__fish_tmuxinator_using_command debug' --argument "(tmuxinator completions start)"
+complete -c tmuxinator -f -n __fish_use_subcommand -a '(tmuxinator commands)'
+complete -c tmuxinator -f -n __fish_tmuxinator_needs_project -a '(tmuxinator completions start)'
+complete -c tmuxinator -n 'contains -- (commandline -opc)[2] start s stop st debug' -s p -l project-config -r -F
